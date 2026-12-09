@@ -2,8 +2,8 @@ import { useRef } from 'react';
 import { Image, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { ArrowUpRight, FileText, GraduationCap, House, Landmark, MapPin, ShoppingBag, Smartphone } from 'lucide-react-native';
 import { MorphCardSource, getViewTag } from 'react-native-morph-card';
-import { colors, onboardingProfile, type Helper } from './data';
-import type { OpenHelper } from './types';
+import { colors, onboardingProfile } from './data';
+import type { HelperProfile } from './types';
 import { useReducedMotion } from './useReducedMotion';
 
 export function ServiceIcon({ name, size = 22, color = colors.blue }: {name: string; size?: number; color?: string}) {
@@ -11,7 +11,15 @@ export function ServiceIcon({ name, size = 22, color = colors.blue }: {name: str
   return <Icon size={size} color={color} strokeWidth={1.7} />;
 }
 
-export function HelperCard({ helper, onOpen, variant = 'portrait' }: { helper: Helper; onOpen: OpenHelper; variant?: 'portrait' | 'row' | 'feature' }) {
+export function HelperCard({
+  helper,
+  onOpen,
+  variant = 'portrait',
+}: {
+  helper: HelperProfile;
+  onOpen: (helper: HelperProfile, sourceTag: number) => void;
+  variant?: 'portrait' | 'row' | 'feature';
+}) {
   const { width } = useWindowDimensions();
   const reducedMotion = useReducedMotion();
   const source = useRef(null);
