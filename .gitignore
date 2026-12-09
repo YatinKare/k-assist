@@ -19,3 +19,12 @@ supabase/.temp/
 supabase/.branches/
 
 .artifacts/
+
+**/credentials.json
+**/*.mobileprovision
+**/*.p12
+**/*.p8
+**/*.pem
+**/*.key
+**/*.keystore
+**/*.jks

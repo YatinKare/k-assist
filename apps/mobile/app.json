@@ -4,9 +4,15 @@
     "slug": "k-assist-example",
     "version": "0.1.0",
     "orientation": "portrait",
+    "scheme": "kassist",
+    "newArchEnabled": true,
     "ios": {
       "bundleIdentifier": "dev.kassist.example",
-      "supportsTablet": true
+      "buildNumber": "1",
+      "supportsTablet": true,
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false
+      }
     },
     "android": {
       "package": "dev.kassist.example",
