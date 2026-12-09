@@ -1,0 +1,169 @@
+name: PR Check
+
+on:
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: pr-check-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      mobile: ${{ steps.detect.outputs.mobile }}
+      workflows: ${{ steps.detect.outputs.workflows }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Detect changed areas
+        id: detect
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          set -euo pipefail
+
+          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            echo "workflow_dispatch trigger: enabling all checks."
+            {
+              echo "mobile=true"
+              echo "workflows=true"
+            } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [[ -n "$BASE_SHA" && -n "$HEAD_SHA" ]] \
+            && git rev-parse --verify "${BASE_SHA}^{commit}" >/dev/null 2>&1 \
+            && git rev-parse --verify "${HEAD_SHA}^{commit}" >/dev/null 2>&1; then
+            DIFF_RANGE="${BASE_SHA}...${HEAD_SHA}"
+          else
+            DIFF_RANGE="origin/${BASE_REF:-main}...HEAD"
+          fi
+
+          mapfile -t changed_files < <(git -c core.quotepath=false diff --name-only "$DIFF_RANGE")
+
+          mobile=false
+          workflows=false
+
+          for file in "${changed_files[@]}"; do
+            [[ -z "$file" ]] && continue
+            if [[ "$file" == apps/mobile/* ]]; then
+              mobile=true
+            fi
+            if [[ "$file" == .github/workflows/* ]]; then
+              workflows=true
+            fi
+          done
+
+          echo "Diff range: $DIFF_RANGE (${#changed_files[@]} files)"
+          if (( ${#changed_files[@]} > 0 )); then
+            printf '  %s\n' "${changed_files[@]}"
+          fi
+          {
+            echo "mobile=$mobile"
+            echo "workflows=$workflows"
+          } | tee -a "$GITHUB_OUTPUT"
+
+  pr-hygiene:
+    needs: changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check PR diff hygiene
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$BASE_SHA" && -n "$HEAD_SHA" ]] \
+            && git rev-parse --verify "${BASE_SHA}^{commit}" >/dev/null 2>&1 \
+            && git rev-parse --verify "${HEAD_SHA}^{commit}" >/dev/null 2>&1; then
+            DIFF_RANGE="${BASE_SHA}...${HEAD_SHA}"
+          else
+            DIFF_RANGE="origin/${BASE_REF:-main}...HEAD"
+          fi
+
+          CHANGED_LIST="$RUNNER_TEMP/pr-hygiene-files.txt"
+          git -c core.quotepath=false diff --name-only --diff-filter=AMR "$DIFF_RANGE" > "$CHANGED_LIST"
+          python3 - "$CHANGED_LIST" <<'PY'
+          from pathlib import Path, PurePosixPath
+          import sys
+
+          MEDIA_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".mp4", ".mov", ".gif"}
+          ALLOWED_MEDIA_PREFIXES = ("assets/", "apps/mobile/assets/", "apps/marketing/static/")
+
+          files = [
+              line.strip()
+              for line in Path(sys.argv[1]).read_text(encoding="utf-8").splitlines()
+              if line.strip()
+          ]
+          errors = []
+
+          for path in files:
+              ext = PurePosixPath(path).suffix.lower()
+              if ext in MEDIA_EXTS and not path.startswith(ALLOWED_MEDIA_PREFIXES):
+                  errors.append(
+                      f"{path}: media files ({ext}) are only allowed under assets/, apps/mobile/assets/, or apps/marketing/static/"
+                  )
+
+          if errors:
+              for err in errors:
+                  print(f"::error::{err}", file=sys.stderr)
+              sys.exit(1)
+
+          print(f"PR diff hygiene passed ({len(files)} added/modified/renamed files checked).")
+          PY
+      - name: Lint workflow files
+        if: needs.changes.outputs.workflows == 'true'
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location \
+            https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz \
+            --output "$RUNNER_TEMP/actionlint.tar.gz"
+          echo '8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  '"$RUNNER_TEMP/actionlint.tar.gz" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/actionlint.tar.gz" -C "$RUNNER_TEMP" actionlint
+          # GitHub supports queue:max; actionlint 1.7.12's schema predates it.
+          # https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency
+          "$RUNNER_TEMP/actionlint" -ignore 'unexpected key "queue" for "concurrency" section' .github/workflows/*.yml
+
+  check:
+    needs: changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.16.0
+          cache: pnpm
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: services/api/go.mod
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Run workspace checks
+        run: pnpm check
+      - name: Metro JS bundle smoke check (iOS)
+        if: needs.changes.outputs.mobile == 'true'
+        run: pnpm --filter @k-assist/mobile exec expo export --platform ios --output-dir /tmp/expo-export-smoke
