@@ -1,121 +1,136 @@
-import { useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
-import { StatusBar } from "expo-status-bar";
+import { useCallback, useState } from 'react';
+import { ActivityIndicator, Modal, StyleSheet, Text, View } from 'react-native';
+import { StatusBar } from 'expo-status-bar';
+import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
+import * as Haptics from 'expo-haptics';
+import { Globe2, MapPin } from 'lucide-react-native';
+import {
+  useFonts,
+  Manrope_400Regular,
+  Manrope_500Medium,
+  Manrope_600SemiBold,
+  Manrope_700Bold,
+  Manrope_800ExtraBold,
+} from '@expo-google-fonts/manrope';
+import { colors, onboardingProfile, type Helper } from './src/data';
+import type { OpenHelper } from './src/types';
+import ServicesHome from './src/homes/ServicesHome';
+import Profile from './src/Profile';
 
-export default function App() {
-  const [count, setCount] = useState(0);
+function Shell() {
+  const insets = useSafeAreaInsets();
+  const [profile, setProfile] = useState<{ helper: Helper; sourceTag: number } | null>(null);
+  const [fontsLoaded, fontError] = useFonts({
+    Manrope_400Regular,
+    Manrope_500Medium,
+    Manrope_600SemiBold,
+    Manrope_700Bold,
+    Manrope_800ExtraBold,
+  });
+
+  const close = useCallback(() => setProfile(null), []);
+  const open: OpenHelper = useCallback(
+    (helper, sourceTag) => {
+      if (profile) return;
+      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+      setProfile({ helper, sourceTag });
+    },
+    [profile],
+  );
+
+  if (!fontsLoaded && !fontError) {
+    return (
+      <View style={styles.loading}>
+        <ActivityIndicator color={colors.blue} />
+      </View>
+    );
+  }
 
   return (
     <View style={styles.screen}>
       <StatusBar style="dark" />
-      <View style={styles.card}>
-        <Text style={styles.eyebrow}>K-ASSIST</Text>
-        <Text style={styles.title}>Your next step, made easier.</Text>
-        <Text style={styles.description}>
-          This is a small native iOS and Android example.
-        </Text>
-
-        <View style={styles.counter}>
-          <Text style={styles.counterLabel}>Button taps</Text>
-          <Text
-            accessibilityLabel={`Button taps: ${count}`}
-            accessibilityLiveRegion="polite"
-            style={styles.count}
-            testID="counter-value"
-          >
-            {count}
+      <View style={[styles.header, { paddingTop: insets.top + 8 }]}>
+        <View style={styles.brand}>
+          <View style={styles.mark}>
+            <Text style={styles.markText}>K</Text>
+          </View>
+          <Text style={styles.wordmark}>
+            K-Assist<Text style={styles.wordmarkDot}>.</Text>
           </Text>
         </View>
-
-        <Pressable
-          accessibilityHint="Increases the button tap count by one."
-          accessibilityLabel="Increment counter"
-          accessibilityRole="button"
-          onPress={() => setCount((previous) => previous + 1)}
-          style={({ pressed }) => [styles.button, pressed && styles.buttonPressed]}
-          testID="increment-counter-button"
+        <View
+          accessible
+          style={styles.contextPill}
+          accessibilityLabel={`${onboardingProfile.city}. Your onboarding language: ${onboardingProfile.language}`}
         >
-          <Text style={styles.buttonText}>Count a tap</Text>
-        </Pressable>
+          <MapPin size={14} color={colors.blue} strokeWidth={2.2} />
+          <Text style={styles.cityText}>{onboardingProfile.city}</Text>
+          <View style={styles.contextDivider} />
+          <Globe2 size={14} color={colors.blue} strokeWidth={2} />
+          <Text style={styles.languageText}>{onboardingProfile.language}</Text>
+        </View>
       </View>
+      <View
+        style={styles.content}
+        accessibilityElementsHidden={!!profile}
+        importantForAccessibility={profile ? 'no-hide-descendants' : 'auto'}
+      >
+        <ServicesHome onOpen={open} />
+      </View>
+      {profile && (
+        <Modal transparent visible animationType="none" onRequestClose={close}>
+          <Profile helper={profile.helper} sourceTag={profile.sourceTag} onClose={close} />
+        </Modal>
+      )}
     </View>
   );
 }
 
+export default function App() {
+  return (
+    <SafeAreaProvider>
+      <Shell />
+    </SafeAreaProvider>
+  );
+}
+
 const styles = StyleSheet.create({
-  screen: {
-    backgroundColor: "#f5f6f3",
-    flex: 1,
-    justifyContent: "center",
-    padding: 24,
-  },
-  card: {
-    alignSelf: "center",
-    backgroundColor: "#ffffff",
-    borderColor: "#e4e8e1",
-    borderRadius: 24,
-    borderWidth: 1,
-    maxWidth: 440,
-    padding: 28,
-    width: "100%",
-  },
-  eyebrow: {
-    color: "#46664e",
-    fontSize: 12,
-    fontWeight: "700",
-    letterSpacing: 1.8,
-    marginBottom: 14,
-  },
-  title: {
-    color: "#17231a",
-    fontSize: 30,
-    fontWeight: "700",
-    letterSpacing: -0.8,
-    lineHeight: 36,
-  },
-  description: {
-    color: "#58635a",
-    fontSize: 16,
-    lineHeight: 24,
-    marginTop: 12,
-  },
-  counter: {
-    alignItems: "center",
-    backgroundColor: "#f5f6f3",
-    borderRadius: 16,
-    flexDirection: "row",
-    justifyContent: "space-between",
-    marginTop: 28,
-    paddingHorizontal: 18,
-    paddingVertical: 14,
-  },
-  counterLabel: {
-    color: "#39463b",
-    fontSize: 16,
-    fontWeight: "600",
-  },
-  count: {
-    color: "#223d29",
-    fontSize: 24,
-    fontVariant: ["tabular-nums"],
-    fontWeight: "700",
-  },
-  button: {
-    alignItems: "center",
-    backgroundColor: "#285536",
-    borderRadius: 14,
-    marginTop: 16,
-    minHeight: 54,
-    justifyContent: "center",
+  screen: { flex: 1, backgroundColor: colors.cream },
+  loading: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.cream },
+  header: {
     paddingHorizontal: 20,
+    paddingBottom: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: colors.cream,
   },
-  buttonPressed: {
-    backgroundColor: "#1f442b",
-    opacity: 0.86,
+  brand: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  mark: {
+    width: 32,
+    height: 32,
+    borderRadius: 10,
+    backgroundColor: colors.blue,
+    alignItems: 'center',
+    justifyContent: 'center',
+    transform: [{ rotate: '-7deg' }],
   },
-  buttonText: {
-    color: "#ffffff",
-    fontSize: 16,
-    fontWeight: "700",
+  markText: { fontFamily: 'Manrope_800ExtraBold', color: colors.white, fontSize: 18 },
+  wordmark: { fontFamily: 'Manrope_800ExtraBold', fontSize: 20, color: colors.navy, letterSpacing: -0.7 },
+  wordmarkDot: { color: colors.blue },
+  contextPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: colors.white,
+    borderWidth: 1,
+    borderColor: '#E8ECF2',
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 999,
   },
+  cityText: { fontFamily: 'Manrope_700Bold', color: colors.navy, fontSize: 12 },
+  contextDivider: { width: 1, height: 12, backgroundColor: colors.line },
+  languageText: { fontFamily: 'Manrope_600SemiBold', color: colors.muted, fontSize: 12 },
+  content: { flex: 1 },
 });
