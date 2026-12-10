@@ -28,14 +28,12 @@ import {
   type MeetingMode,
 } from './lib/bookingApi';
 import {
-  formatBookingStatus,
   formatKrw,
   formatKstDateChip,
   formatKstFullDate,
   formatKstTimeRange,
   formatKstTimeShort,
   formatMeetingMode,
-  formatPaymentStatus,
 } from './lib/format';
 import { ServiceIcon } from './ui';
 
@@ -66,6 +64,7 @@ export default function BookingFlow({
 }: BookingFlowProps) {
   const insets = useSafeAreaInsets();
   const mountedRef = useRef(true);
+  const meetingLocationInputRef = useRef<TextInput>(null);
 
   const [step, setStep] = useState<Step>('slot');
   const [slots, setSlots] = useState<AvailabilitySlot[]>([]);
@@ -78,6 +77,7 @@ export default function BookingFlow({
     offering.meetingModes[0] ?? 'in_person',
   );
   const [meetingLocation, setMeetingLocation] = useState('');
+  const [meetingLocationError, setMeetingLocationError] = useState<string | null>(null);
   const [seekerNotes, setSeekerNotes] = useState('');
 
   const [submitting, setSubmitting] = useState(false);
@@ -187,17 +187,29 @@ export default function BookingFlow({
     if (mode !== meetingMode) {
       void Haptics.selectionAsync();
       setMeetingMode(mode);
+      if (mode !== 'in_person') {
+        setMeetingLocationError(null);
+      }
     }
   };
 
   const handleContinue = () => {
     if (!selectedSlot) return;
     setSubmitError(null);
+    setMeetingLocationError(null);
     setStep('confirm');
   };
 
   const handleSubmitBooking = async () => {
     if (!selectedSlot || submitting) return;
+    const trimmedLocation = meetingLocation.trim();
+    if (meetingMode === 'in_person' && !trimmedLocation) {
+      setMeetingLocationError('Please enter a proposed meeting spot for your in-person session.');
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+      meetingLocationInputRef.current?.focus();
+      return;
+    }
+    setMeetingLocationError(null);
     setSubmitting(true);
     setSubmitError(null);
     try {
@@ -210,7 +222,7 @@ export default function BookingFlow({
         endsAt: selectedSlot.endsAt,
         priceKrw: offering.priceKrw,
         meetingMode,
-        meetingLocation: meetingMode === 'in_person' ? meetingLocation : undefined,
+        meetingLocation: meetingMode === 'in_person' ? trimmedLocation : undefined,
         seekerNotes,
       });
       if (!mountedRef.current) return;
@@ -232,15 +244,13 @@ export default function BookingFlow({
 
   const handlePickAnotherTime = () => {
     setSubmitError(null);
+    setMeetingLocationError(null);
     setSelectedSlotId(null);
     setStep('slot');
     void loadSlots();
   };
 
   if (step === 'confirmed' && confirmedBooking) {
-    const bookingBadge = formatBookingStatus(confirmedBooking.status);
-    const paymentBadge = formatPaymentStatus(confirmedBooking.paymentStatus);
-
     return (
       <View style={styles.screen} accessibilityViewIsModal>
         <ScrollView
@@ -270,19 +280,6 @@ export default function BookingFlow({
             <Text style={styles.refCode} selectable>
               {confirmedBooking.referenceCode}
             </Text>
-            <View style={styles.statusRow}>
-              <View style={[styles.statusPill, { backgroundColor: bookingBadge.bg }]}>
-                <View style={[styles.statusDot, { backgroundColor: bookingBadge.dot }]} />
-                <Text style={[styles.statusPillText, { color: bookingBadge.fg }]}>
-                  {bookingBadge.label}
-                </Text>
-              </View>
-              <View style={[styles.statusPill, { backgroundColor: paymentBadge.bg }]}>
-                <Text style={[styles.statusPillText, { color: paymentBadge.fg }]}>
-                  {paymentBadge.label}
-                </Text>
-              </View>
-            </View>
           </View>
 
           <View style={styles.card}>
@@ -315,10 +312,12 @@ export default function BookingFlow({
                 {formatMeetingMode(confirmedBooking.meetingMode)}
               </Text>
             </View>
-            {confirmedBooking.meetingLocation ? (
+            {confirmedBooking.meetingMode === 'in_person' ? (
               <View style={styles.detailRow}>
                 <Text style={styles.detailLabel}>Meeting spot</Text>
-                <Text style={styles.detailValue}>{confirmedBooking.meetingLocation}</Text>
+                <Text style={styles.detailValue}>
+                  {confirmedBooking.meetingLocation?.trim() || meetingLocation.trim()}
+                </Text>
               </View>
             ) : null}
             <View style={[styles.detailRow, styles.detailRowLast]}>
@@ -404,6 +403,7 @@ export default function BookingFlow({
             accessibilityLabel="Back to time selection"
             onPress={() => {
               setSubmitError(null);
+              setMeetingLocationError(null);
               setStep('slot');
             }}
             style={({ pressed }) => [styles.backButton, pressed && styles.pressed]}
@@ -503,25 +503,55 @@ export default function BookingFlow({
               <View style={styles.card}>
                 {meetingMode === 'in_person' ? (
                   <View style={styles.inputGroup}>
-                    <Text style={styles.inputLabel}>Meeting spot (optional)</Text>
+                    <View style={styles.inputHeaderRow}>
+                      <Text style={styles.inputLabel}>Meeting spot</Text>
+                      <View style={styles.requiredBadge}>
+                        <Text style={styles.requiredBadgeText}>Required</Text>
+                      </View>
+                    </View>
                     <TextInput
+                      ref={meetingLocationInputRef}
                       testID="booking-meeting-spot-input"
                       value={meetingLocation}
-                      onChangeText={setMeetingLocation}
+                      onChangeText={(text) => {
+                        setMeetingLocation(text);
+                        if (meetingLocationError && text.trim()) {
+                          setMeetingLocationError(null);
+                        }
+                      }}
                       placeholder={`e.g. Seomyeon Station or ${helper.area}`}
                       placeholderTextColor="#94A3B8"
-                      accessibilityLabel="Meeting spot (optional)"
+                      accessibilityLabel="Meeting spot"
                       returnKeyType="done"
                       onSubmitEditing={Keyboard.dismiss}
-                      style={styles.textInput}
+                      style={[
+                        styles.textInput,
+                        meetingLocationError ? styles.textInputError : null,
+                      ]}
                     />
+                    {meetingLocationError ? (
+                      <Text style={styles.inputErrorText} accessibilityRole="alert">
+                        {meetingLocationError}
+                      </Text>
+                    ) : null}
                   </View>
-                ) : null}
+                ) : (
+                  <View style={styles.modeContextNote}>
+                    <Text style={styles.modeContextNoteText}>
+                      {meetingMode === 'video'
+                        ? `Video call link will be shared by ${helperFirstName} before your session.`
+                        : `${helperFirstName} will message you in chat before your session.`}
+                    </Text>
+                  </View>
+                )}
 
-                <View style={meetingMode === 'in_person' ? styles.inputGroupSpaced : undefined}>
-                  <Text style={styles.inputLabel}>
-                    Note for {helperFirstName} (optional)
-                  </Text>
+                <View style={styles.divider} />
+
+                <View style={styles.inputGroup}>
+                  <View style={styles.inputHeaderRow}>
+                    <Text style={styles.inputLabel}>Note for {helperFirstName}</Text>
+                    <Text style={styles.optionalTag}>Optional</Text>
+                  </View>
                   <TextInput
                     testID="booking-note-input"
                     value={seekerNotes}
@@ -1221,16 +1251,34 @@ const styles = StyleSheet.create({
     lineHeight: 20,
   },
   inputGroup: {
-    gap: 6,
+    gap: 8,
   },
-  inputGroupSpaced: {
-    gap: 6,
-    marginTop: 14,
+  inputHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
   },
   inputLabel: {
     color: colors.navy,
     fontFamily: 'Manrope_600SemiBold',
     fontSize: 13,
+  },
+  requiredBadge: {
+    backgroundColor: colors.pale,
+    borderRadius: 999,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+  },
+  requiredBadgeText: {
+    color: colors.blue,
+    fontFamily: 'Manrope_700Bold',
+    fontSize: 11,
+  },
+  optionalTag: {
+    color: colors.muted,
+    fontFamily: 'Manrope_500Medium',
+    fontSize: 11,
   },
   textInput: {
     backgroundColor: colors.cream,
@@ -1242,6 +1290,28 @@ const styles = StyleSheet.create({
     color: colors.navy,
     fontFamily: 'Manrope_500Medium',
     fontSize: 14,
+  },
+  textInputError: {
+    borderColor: '#DC2626',
+    backgroundColor: '#FEF2F2',
+  },
+  inputErrorText: {
+    color: '#DC2626',
+    fontFamily: 'Manrope_600SemiBold',
+    fontSize: 12,
+    lineHeight: 17,
+  },
+  modeContextNote: {
+    borderRadius: 12,
+    backgroundColor: colors.cream,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  modeContextNoteText: {
+    color: colors.muted,
+    fontFamily: 'Manrope_500Medium',
+    fontSize: 13,
+    lineHeight: 18,
   },
   multilineInput: {
     minHeight: 84,
@@ -1382,29 +1452,6 @@ const styles = StyleSheet.create({
     lineHeight: 32,
     letterSpacing: 0.8,
     marginTop: 4,
-  },
-  statusRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-    marginTop: 12,
-  },
-  statusPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    borderRadius: 999,
-    paddingHorizontal: 12,
-    paddingVertical: 5,
-  },
-  statusDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-  },
-  statusPillText: {
-    fontFamily: 'Manrope_700Bold',
-    fontSize: 12,
   },
   bankHeaderRow: {
     flexDirection: 'row',

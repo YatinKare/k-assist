@@ -100,7 +100,8 @@ tags:
     visible: "Reservation requested"
     timeout: 30000
 - assertVisible: "BOOKING SAVED"
-- assertVisible: "Payment pending"
+- assertVisible: "E2E Seomyeon Station"
+- assertNotVisible: "Payment pending"
 - takeScreenshot: booking-step3-confirmed
 
 # Verify Supabase round-trip in My bookings
