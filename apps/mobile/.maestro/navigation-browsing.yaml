@@ -1,0 +1,84 @@
+appId: com.yatinkare.kassist
+tags:
+  - ios-simulator-only
+  - navigation
+  - browsing
+---
+- evalScript: "${output.metroPort = (typeof METRO_PORT !== 'undefined' && METRO_PORT) ? METRO_PORT : '8081'}"
+- launchApp:
+    clearState: true
+- openLink: "com.yatinkare.kassist://expo-development-client/?url=http%3A%2F%2F127.0.0.1%3A${output.metroPort}"
+- tapOn:
+    text: "Open"
+    optional: true
+- tapOn:
+    text: "http://(localhost|127\\.0\\.0\\.1):${output.metroPort}"
+    optional: true
+- tapOn:
+    text: "Got it!"
+    optional: true
+- tapOn:
+    text: "Continue"
+    optional: true
+- tapOn:
+    text: "Close"
+    optional: true
+
+- extendedWaitUntil:
+    visible: "What can we help with\\?"
+    timeout: 120000
+- waitForAnimationToEnd
+- takeScreenshot: nav-services-home
+
+# Switch services and verify matching helpers
+- tapOn: "Phone setup.*"
+- extendedWaitUntil:
+    visible: "View Daniel Reyes's profile"
+    timeout: 10000
+
+- tapOn: "Government forms.*"
+- extendedWaitUntil:
+    visible: "View Sarah Kim's profile"
+    timeout: 10000
+
+- tapOn: "Housing appointments.*"
+- extendedWaitUntil:
+    visible: "View Daniel Reyes's profile"
+    timeout: 10000
+
+- tapOn: "Bank visits.*"
+- extendedWaitUntil:
+    visible: "View Ananya Rao's profile"
+    timeout: 10000
+
+# Open and close Helper Profile modal
+- scrollUntilVisible:
+    element:
+      id: "helper-card-info-ananya"
+    direction: DOWN
+- tapOn:
+    id: "helper-card-info-ananya"
+- extendedWaitUntil:
+    visible: "Reserve a time"
+    timeout: 10000
+- waitForAnimationToEnd
+- takeScreenshot: nav-helper-profile
+- tapOn: "Back to helpers"
+- extendedWaitUntil:
+    visible: "What can we help with\\?"
+    timeout: 10000
+
+# Switch to My bookings tab and verify empty state
+- tapOn:
+    text: "My bookings.*"
+- extendedWaitUntil:
+    visible: "YOUR RESERVATIONS"
+    timeout: 10000
+- assertVisible: "No bookings yet"
+- takeScreenshot: nav-my-bookings
+
+# Return to Services tab
+- tapOn: "Services"
+- extendedWaitUntil:
+    visible: "What can we help with\\?"
+    timeout: 10000

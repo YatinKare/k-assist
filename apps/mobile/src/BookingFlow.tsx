@@ -505,6 +505,7 @@ export default function BookingFlow({
                   <View style={styles.inputGroup}>
                     <Text style={styles.inputLabel}>Meeting spot (optional)</Text>
                     <TextInput
+                      testID="booking-meeting-spot-input"
                       value={meetingLocation}
                       onChangeText={setMeetingLocation}
                       placeholder={`e.g. Seomyeon Station or ${helper.area}`}
@@ -522,6 +523,7 @@ export default function BookingFlow({
                     Note for {helperFirstName} (optional)
                   </Text>
                   <TextInput
+                    testID="booking-note-input"
                     value={seekerNotes}
                     onChangeText={setSeekerNotes}
                     placeholder="Share what you need help with"
@@ -754,12 +756,14 @@ export default function BookingFlow({
               <View style={styles.slotGrid}>
                 {slotRows.map((row, rowIndex) => (
                   <View key={rowIndex} style={styles.slotRow}>
-                    {row.map((slot) => {
+                    {row.map((slot, slotIndex) => {
+                      const index = rowIndex * 2 + slotIndex;
                       const active = selectedSlotId === slot.id;
                       const rangeLabel = formatKstTimeShort(slot.startsAt, slot.endsAt);
                       return (
                         <Pressable
                           key={slot.id}
+                          testID={`booking-slot-${index}`}
                           accessibilityRole="button"
                           accessibilityState={{ selected: active }}
                           accessibilityLabel={`${rangeLabel} KST`}
