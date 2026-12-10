@@ -1,15 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, Alert, Animated, Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { AccessibilityInfo, Alert, Animated, Image, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
-import { ArrowLeft, ArrowUpRight, Check, Circle, Globe2, Heart, MapPin, MessageCircle } from 'lucide-react-native';
+import { ArrowLeft, ArrowUpRight, CheckCircle2, Circle, Globe2, Heart, MapPin, MessageCircle } from 'lucide-react-native';
+import { Avatar, Card, Divider, List, TouchableRipple } from 'react-native-paper';
 import { LiquidGlassGroup, LiquidGlassSurface } from './lib/liquidGlass';
 import { colors } from './data';
 import { useCurrency } from './lib/currency';
 import { formatApproxHomeCurrency, formatKrw } from './lib/format';
 import type { HelperOffering, HelperProfile } from './types';
 import { ServiceIcon } from './ui';
-import { useReducedMotion } from './useReducedMotion';
 
 type ProfileProps = {
   helper: HelperProfile;
@@ -28,11 +28,9 @@ export default function Profile({
 }: ProfileProps) {
   const insets = useSafeAreaInsets();
   const { currency, openPicker } = useCurrency();
-  const reducedMotion = useReducedMotion();
-  const progress = useRef(new Animated.Value(reducedMotion ? 1 : 0)).current;
+  const { fontScale, width } = useWindowDimensions();
+  const isLargeText = fontScale >= 1.3 || width < 360;
   const scrollY = useRef(new Animated.Value(0)).current;
-  const closing = useRef(false);
-  const closed = useRef(false);
   const [saved, setSaved] = useState(false);
   const [selectedOfferingId, setSelectedOfferingId] = useState<string | null>(() => {
     if (initialServiceId) {
@@ -43,6 +41,7 @@ export default function Profile({
   });
   const selectedOffering =
     helper.offerings.find(o => o.id === selectedOfferingId) ?? helper.offerings[0];
+  const reserveDisabled = reserving || !selectedOffering;
   const activePriceKrw = selectedOffering?.priceKrw ?? helper.hourlyRateKrw;
   const approxActivePrice = formatApproxHomeCurrency(activePriceKrw, currency);
   const durationLabel =
@@ -51,58 +50,13 @@ export default function Profile({
       : 'per hour';
   useEffect(() => {
     AccessibilityInfo.announceForAccessibility(`${helper.name}, helper profile`);
-    if (closing.current) return;
-    if (reducedMotion) {
-      progress.setValue(1);
-      return;
-    }
-    Animated.timing(progress, {
-      toValue: 1,
-      duration: 240,
-      useNativeDriver: true,
-    }).start();
-  }, [helper.name, progress, reducedMotion]);
-  const finishClose = () => {
-    if (closed.current) return;
-    closed.current = true;
-    onClose();
-  };
-  const close = () => {
-    if (closing.current) return;
-    closing.current = true;
-    if (reducedMotion) {
-      finishClose();
-      return;
-    }
-    Animated.timing(progress, {
-      toValue: 0,
-      duration: 180,
-      useNativeDriver: true,
-    }).start(() => {
-      finishClose();
-    });
-  };
+  }, [helper.name]);
   return (
-    <Animated.View
-      style={[
-        styles.screen,
-        {
-          opacity: progress,
-          transform: [
-            {
-              translateY: progress.interpolate({
-                inputRange: [0, 1],
-                outputRange: [24, 0],
-              }),
-            },
-          ],
-        },
-      ]}
-      accessibilityViewIsModal
-    >
+    <View style={styles.screen} accessibilityViewIsModal>
       <Animated.ScrollView
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingBottom: 124 + insets.bottom }}
+        style={styles.scroll}
+        contentContainerStyle={{ paddingBottom: 16 }}
         scrollEventThrottle={16}
         onScroll={Animated.event([{ nativeEvent: { contentOffset: { y: scrollY } } }], { useNativeDriver: true })}
       >
@@ -121,15 +75,15 @@ export default function Profile({
               style={styles.saveGlass}
               fallbackStyle={styles.saveFallback}
             >
-              <Pressable
+              <TouchableRipple
                 accessibilityRole="button"
                 accessibilityLabel={saved ? 'Unsave helper' : 'Save helper'}
                 accessibilityState={{ selected: saved }}
-                onPress={() => setSaved(!saved)}
+                onPress={() => setSaved(value => !value)}
                 style={styles.save}
               >
                 <Heart size={20} color={colors.blue} fill={saved ? colors.blue : 'transparent'} strokeWidth={1.7} />
-              </Pressable>
+              </TouchableRipple>
             </LiquidGlassSurface>
           </View>
           <View style={styles.location}>
@@ -144,60 +98,66 @@ export default function Profile({
           <Text style={styles.sectionTitle}>A little about me</Text>
           <Text style={styles.bio}>{helper.bio}</Text>
           <Text style={styles.sectionTitle}>I can help with</Text>
-          <View style={styles.servicesCard}>
+          <Card mode="outlined" style={styles.servicesCard}>
             {helper.offerings.map((offering, index) => {
               const isSelected = selectedOffering?.id === offering.id;
-              const approxOffering = formatApproxHomeCurrency(offering.priceKrw, currency);
+              const price = formatKrw(offering.priceKrw);
+              const approximatePrice = formatApproxHomeCurrency(offering.priceKrw, currency);
+              const priceText = (
+                <View style={isLargeText ? styles.priceBelow : styles.priceAside}>
+                  <Text style={[styles.offeringPrice, isSelected && styles.offeringPriceSelected]}>
+                    {price}
+                  </Text>
+                  {approximatePrice && <Text style={styles.offeringApprox}>{approximatePrice}</Text>}
+                </View>
+              );
               return (
-                <Pressable
-                  key={offering.id}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: isSelected }}
-                  accessibilityLabel={`${offering.serviceName}, ${formatKrw(offering.priceKrw)}${approxOffering ? `, ${approxOffering}` : ''}`}
-                  onPress={() => {
-                    if (offering.id !== selectedOffering?.id) {
-                      void Haptics.selectionAsync();
-                      setSelectedOfferingId(offering.id);
-                    }
-                  }}
-                  style={[
-                    styles.service,
-                    isSelected && styles.serviceSelected,
-                    index < helper.offerings.length - 1 && styles.serviceDivider,
-                  ]}
-                >
-                  <View style={[styles.serviceIcon, isSelected && styles.serviceIconSelected]}>
-                    <ServiceIcon
-                      name={offering.serviceIcon}
-                      size={20}
-                      color={isSelected ? colors.white : colors.blue}
-                    />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.serviceName}>{offering.serviceName}</Text>
-                    <Text style={styles.serviceDescription}>{offering.serviceDescription}</Text>
-                  </View>
-                  <View style={styles.offeringRight}>
-                    <View style={styles.offeringPriceWrap}>
-                      <Text style={[styles.offeringPrice, isSelected && styles.offeringPriceSelected]}>
-                        {formatKrw(offering.priceKrw)}
-                      </Text>
-                      {approxOffering ? (
-                        <Text style={styles.offeringApprox}>{approxOffering}</Text>
-                      ) : null}
-                    </View>
-                    {isSelected ? (
-                      <View style={styles.checkBadge}>
-                        <Check size={12} color={colors.white} strokeWidth={2.5} />
+                <View key={offering.id}>
+                  {index > 0 && <Divider />}
+                  <List.Item
+                    title={offering.serviceName}
+                    titleNumberOfLines={0}
+                    titleStyle={styles.serviceName}
+                    description={() => (
+                      <View>
+                        <Text style={styles.serviceDescription}>{offering.serviceDescription}</Text>
+                        {isLargeText && priceText}
                       </View>
-                    ) : (
-                      <Circle size={20} color="#C4CDD9" strokeWidth={1.75} />
                     )}
-                  </View>
-                </Pressable>
+                    left={({ style }) => (
+                      <Avatar.Icon
+                        size={40}
+                        style={[style, styles.serviceIcon, isSelected && styles.serviceIconSelected]}
+                        color={isSelected ? colors.white : colors.blue}
+                        icon={({ color }) => <ServiceIcon name={offering.serviceIcon} size={20} color={color} />}
+                      />
+                    )}
+                    right={({ style }) => (
+                      <View style={[style, styles.offeringRight]}>
+                        {!isLargeText && priceText}
+                        {isSelected ? (
+                          <CheckCircle2 size={20} color={colors.blue} />
+                        ) : (
+                          <Circle size={20} color="#C4CDD9" strokeWidth={1.75} />
+                        )}
+                      </View>
+                    )}
+                    accessibilityRole="radio"
+                    accessibilityState={{ checked: isSelected }}
+                    accessibilityLabel={`${offering.serviceName}, ${price}${approximatePrice ? `, ${approximatePrice}` : ''}`}
+                    accessibilityValue={{ text: offering.serviceDescription }}
+                    onPress={() => {
+                      if (!isSelected) {
+                        void Haptics.selectionAsync();
+                        setSelectedOfferingId(offering.id);
+                      }
+                    }}
+                    style={[styles.service, isSelected && styles.serviceSelected]}
+                  />
+                </View>
               );
             })}
-          </View>
+          </Card>
         </View>
       </Animated.ScrollView>
       <Animated.View
@@ -207,7 +167,7 @@ export default function Profile({
           styles.scrolledHeader,
           {
             height: insets.top + 56,
-            opacity: Animated.multiply(progress, scrollY.interpolate({ inputRange: [210, 270], outputRange: [0, 1], extrapolate: 'clamp' })),
+            opacity: scrollY.interpolate({ inputRange: [210, 270], outputRange: [0, 1], extrapolate: 'clamp' }),
           },
         ]}
       >
@@ -228,24 +188,21 @@ export default function Profile({
           style={styles.closeGlass}
           fallbackStyle={styles.closeGlassFallback}
         >
-          <Pressable accessibilityRole="button" accessibilityLabel="Back to helpers" onPress={close} style={styles.close}>
+          <TouchableRipple accessibilityRole="button" accessibilityLabel="Back to helpers" onPress={onClose} style={styles.close}>
             <ArrowLeft size={20} color={colors.navy} />
-          </Pressable>
+          </TouchableRipple>
         </LiquidGlassSurface>
       </View>
-      <Animated.View
-        pointerEvents="box-none"
-        style={[styles.bottomWrap, { bottom: Math.max(insets.bottom, 12), opacity: progress }]}
-      >
+      <View style={[styles.bottomWrap, { paddingBottom: Math.max(insets.bottom, 12) }]}>
         <LiquidGlassGroup spacing={10} style={styles.bottomGroup}>
           <LiquidGlassSurface
             glassEffectStyle="regular"
             isInteractive
             tintColor="#FFFFFFC8"
-            style={styles.rateGlass}
+            style={[styles.rateGlass, isLargeText && styles.rateGlassStacked]}
             fallbackStyle={styles.rateFallback}
           >
-            <Pressable
+            <TouchableRipple
               testID="profile-currency-button"
               accessibilityRole="button"
               accessibilityLabel={`Price ${formatKrw(activePriceKrw)}${approxActivePrice ? `, ${approxActivePrice}` : ''}. Tap to change currency`}
@@ -253,16 +210,18 @@ export default function Profile({
                 void Haptics.selectionAsync();
                 openPicker();
               }}
-              style={({ pressed }) => [styles.rate, pressed && styles.ratePressed]}
+              style={styles.rate}
             >
-              <Text style={styles.rateValue} numberOfLines={1}>
-                {selectedOffering ? formatKrw(selectedOffering.priceKrw) : helper.rate}
-              </Text>
-              <Text style={styles.rateUnit} numberOfLines={1}>
-                {approxActivePrice ? `${approxActivePrice} · ` : ''}
-                {durationLabel}
-              </Text>
-            </Pressable>
+              <View>
+                <Text style={styles.rateValue}>
+                  {selectedOffering ? formatKrw(selectedOffering.priceKrw) : helper.rate}
+                </Text>
+                <Text style={styles.rateUnit}>
+                  {approxActivePrice ? `${approxActivePrice} · ` : ''}
+                  {durationLabel}
+                </Text>
+              </View>
+            </TouchableRipple>
           </LiquidGlassSurface>
           <LiquidGlassSurface
             glassEffectStyle="regular"
@@ -271,7 +230,7 @@ export default function Profile({
             style={styles.contactGlass}
             fallbackStyle={styles.contactFallback}
           >
-            <Pressable
+            <TouchableRipple
               accessibilityRole="button"
               accessibilityLabel="Contact helper"
               onPress={() => {
@@ -283,20 +242,20 @@ export default function Profile({
               style={styles.contact}
             >
               <MessageCircle size={20} color={colors.blue} />
-            </Pressable>
+            </TouchableRipple>
           </LiquidGlassSurface>
           <LiquidGlassSurface
             glassEffectStyle="regular"
             isInteractive
             tintColor="#2E6FF2EB"
-            style={styles.reserveGlass}
+            style={[styles.reserveGlass, isLargeText && styles.reserveGlassStacked]}
             fallbackStyle={styles.reserveFallback}
           >
-            <Pressable
+            <TouchableRipple
               accessibilityRole="button"
               accessibilityLabel="Reserve a time"
-              accessibilityState={{ disabled: reserving, busy: reserving }}
-              disabled={reserving}
+              accessibilityState={{ disabled: reserveDisabled, busy: reserving }}
+              disabled={reserveDisabled}
               onPress={() => {
                 if (!selectedOffering) return;
                 void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
@@ -304,74 +263,124 @@ export default function Profile({
               }}
               style={styles.reserve}
             >
-              <Text style={styles.reserveText}>{reserving ? 'Opening…' : 'Reserve a time'}</Text>
-              <ArrowUpRight size={17} color="white" />
-            </Pressable>
+              <View style={styles.reserveContent}>
+                <Text style={styles.reserveText}>{reserving ? 'Opening…' : 'Reserve a time'}</Text>
+                <ArrowUpRight size={17} color="white" />
+              </View>
+            </TouchableRipple>
           </LiquidGlassSurface>
         </LiquidGlassGroup>
-      </Animated.View>
-    </Animated.View>
+      </View>
+    </View>
   );
 }
 const styles = StyleSheet.create({
-  screen: { ...StyleSheet.absoluteFillObject, backgroundColor: colors.cream, zIndex: 20 },
+  screen: { flex: 1, backgroundColor: colors.cream },
+  scroll: { flex: 1 },
   body: { backgroundColor: colors.cream, borderTopLeftRadius: 24, borderTopRightRadius: 24, marginTop: -24, paddingTop: 20, paddingHorizontal: 20, paddingBottom: 16 },
   nameRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginTop: 4 },
   name: { color: colors.navy, fontFamily: 'Manrope_800ExtraBold', fontSize: 28, lineHeight: 34, letterSpacing: -0.8, flex: 1 },
-  saveGlass: { width: 40, height: 40, borderRadius: 20, overflow: 'hidden' },
+  saveGlass: { width: 44, height: 44, borderRadius: 22, overflow: 'hidden' },
   saveFallback: { backgroundColor: colors.white, borderWidth: 1, borderColor: '#E8ECF2' },
   save: { width: '100%', height: '100%', alignItems: 'center', justifyContent: 'center' },
   location: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 4 },
-  meta: { color: colors.muted, fontFamily: 'Manrope_500Medium', fontSize: 13, lineHeight: 18 },
+  meta: { flexShrink: 1, color: colors.muted, fontFamily: 'Manrope_500Medium', fontSize: 13, lineHeight: 18 },
   tagline: { color: colors.navy, fontFamily: 'Manrope_600SemiBold', fontSize: 18, lineHeight: 26, letterSpacing: -0.3, marginTop: 16 },
   languageBox: { marginTop: 14, borderRadius: 12, paddingVertical: 10, paddingHorizontal: 14, backgroundColor: '#EAF0FF', flexDirection: 'row', alignItems: 'center', gap: 8 },
   languageText: { color: colors.blue, fontFamily: 'Manrope_600SemiBold', fontSize: 13, lineHeight: 18, flex: 1 },
   sectionTitle: { color: colors.navy, fontFamily: 'Manrope_800ExtraBold', fontSize: 18, lineHeight: 24, letterSpacing: -0.4, marginTop: 24, marginBottom: 12 },
   bio: { color: colors.muted, fontFamily: 'Manrope_400Regular', fontSize: 14, lineHeight: 22 },
-  servicesCard: { backgroundColor: colors.white, borderRadius: 16, borderWidth: 1, borderColor: '#E8ECF2', overflow: 'hidden' },
-  service: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 12 },
-  serviceSelected: { backgroundColor: '#F3F7FF' },
-  serviceDivider: { borderBottomWidth: 1, borderBottomColor: '#EEF1F6' },
-  serviceIcon: { width: 40, height: 40, borderRadius: 12, backgroundColor: colors.pale, alignItems: 'center', justifyContent: 'center' },
-  serviceIconSelected: { backgroundColor: colors.blue },
-  serviceName: { color: colors.navy, fontFamily: 'Manrope_700Bold', fontSize: 14, lineHeight: 19 },
-  serviceDescription: { color: colors.muted, fontFamily: 'Manrope_400Regular', fontSize: 12, lineHeight: 16, marginTop: 4 },
-  offeringRight: { alignItems: 'flex-end', gap: 4 },
-  offeringPriceWrap: { alignItems: 'flex-end' },
-  offeringPrice: { color: colors.navy, fontFamily: 'Manrope_700Bold', fontSize: 12 },
-  offeringPriceSelected: { color: colors.blue },
-  offeringApprox: { color: colors.muted, fontFamily: 'Manrope_500Medium', fontSize: 11, lineHeight: 14 },
-  checkBadge: { width: 20, height: 20, borderRadius: 10, backgroundColor: colors.blue, alignItems: 'center', justifyContent: 'center' },
+  servicesCard: {
+    backgroundColor: colors.white,
+    borderRadius: 16,
+    borderColor: colors.line,
+    overflow: 'hidden',
+  },
+  serviceSelected: {
+    backgroundColor: '#F3F7FF',
+  },
+  service: {
+    paddingHorizontal: 8,
+    paddingVertical: 12,
+  },
+  serviceIcon: {
+    borderRadius: 12,
+    backgroundColor: colors.pale,
+  },
+  serviceIconSelected: {
+    backgroundColor: colors.blue,
+  },
+  serviceName: {
+    color: colors.navy,
+    fontFamily: 'Manrope_700Bold',
+    fontSize: 14,
+    lineHeight: 20,
+  },
+  serviceDescription: {
+    color: colors.muted,
+    fontFamily: 'Manrope_400Regular',
+    fontSize: 12,
+    lineHeight: 18,
+    marginTop: 4,
+  },
+  offeringRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flexShrink: 0,
+  },
+  priceAside: {
+    alignItems: 'flex-end',
+  },
+  priceBelow: {
+    marginTop: 8,
+  },
+  offeringPrice: {
+    color: colors.navy,
+    fontFamily: 'Manrope_700Bold',
+    fontSize: 12,
+    lineHeight: 17,
+  },
+  offeringPriceSelected: {
+    color: colors.blue,
+  },
+  offeringApprox: {
+    color: colors.muted,
+    fontFamily: 'Manrope_500Medium',
+    fontSize: 11,
+    lineHeight: 15,
+  },
   topActions: { position: 'absolute', left: 20 },
-  closeGlass: { borderRadius: 20, overflow: 'hidden' },
+  closeGlass: { borderRadius: 22, overflow: 'hidden' },
   closeGlassFallback: { backgroundColor: '#FFFFFFEB', borderWidth: 1, borderColor: '#E8ECF2' },
-  close: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
+  close: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   scrolledHeader: { position: 'absolute', top: 0, left: 0, right: 0 },
   scrolledHeaderSurface: { flex: 1, paddingHorizontal: 72, justifyContent: 'center', alignItems: 'center' },
   scrolledHeaderFallback: { backgroundColor: colors.cream, borderBottomWidth: 1, borderBottomColor: colors.line },
   headerName: { color: colors.navy, fontFamily: 'Manrope_700Bold', fontSize: 15, lineHeight: 20 },
   bottomWrap: {
-    position: 'absolute',
-    left: 16,
-    right: 16,
+    paddingTop: 8,
+    paddingHorizontal: 16,
     shadowColor: '#0F172A',
     shadowOpacity: 0.08,
     shadowRadius: 16,
     shadowOffset: { width: 0, height: 6 },
     elevation: 6,
   },
-  bottomGroup: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  bottomGroup: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 10 },
   rateGlass: { flex: 1, minHeight: 52, borderRadius: 20, overflow: 'hidden' },
+  rateGlassStacked: { flex: 0, flexBasis: '100%' },
   rateFallback: { backgroundColor: '#FFFFFFF2', borderWidth: 1, borderColor: '#E8ECF2' },
-  rate: { flex: 1, justifyContent: 'center', paddingHorizontal: 14, paddingVertical: 8 },
-  ratePressed: { opacity: 0.72 },
+  rate: { minHeight: 52, justifyContent: 'center', paddingHorizontal: 14, paddingVertical: 8 },
   rateValue: { color: colors.navy, fontFamily: 'Manrope_800ExtraBold', fontSize: 16 },
   rateUnit: { color: colors.muted, fontFamily: 'Manrope_500Medium', fontSize: 11, marginTop: 1 },
   contactGlass: { width: 52, height: 52, borderRadius: 20, overflow: 'hidden' },
   contactFallback: { backgroundColor: '#FFFFFFF2', borderWidth: 1, borderColor: '#D6DFEF' },
   contact: { width: '100%', height: '100%', alignItems: 'center', justifyContent: 'center' },
-  reserveGlass: { height: 52, borderRadius: 20, overflow: 'hidden' },
+  reserveGlass: { minHeight: 52, borderRadius: 20, overflow: 'hidden' },
+  reserveGlassStacked: { flex: 1 },
   reserveFallback: { backgroundColor: colors.blue },
-  reserve: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, height: '100%', paddingHorizontal: 18 },
-  reserveText: { color: 'white', fontFamily: 'Manrope_700Bold', fontSize: 13 },
+  reserve: { minHeight: 52, justifyContent: 'center' },
+  reserveContent: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingHorizontal: 18, paddingVertical: 8 },
+  reserveText: { flexShrink: 1, color: 'white', fontFamily: 'Manrope_700Bold', fontSize: 13 },
 });

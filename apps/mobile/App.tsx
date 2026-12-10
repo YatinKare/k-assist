@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Keyboard, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Keyboard, Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { MD3LightTheme, PaperProvider, TouchableRipple } from 'react-native-paper';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
@@ -33,6 +34,7 @@ import BookingFlow from './src/BookingFlow';
 import AccountScreen from './src/AccountScreen';
 import { useAuthSession } from './src/useAuthSession';
 import { useBookings } from './src/useBookings';
+import { useReducedMotion } from './src/useReducedMotion';
 
 const MISSING_SUPABASE_MESSAGE =
   'Supabase is not configured. Set EXPO_PUBLIC_SUPABASE_URL and EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY in apps/mobile/.env.';
@@ -44,8 +46,26 @@ const roleOptions = [
 
 type OpenProfile = { helper: HelperProfile; service: ServiceItem };
 
+const theme = {
+  ...MD3LightTheme,
+  colors: {
+    ...MD3LightTheme.colors,
+    primary: colors.blue,
+    onPrimary: colors.white,
+    secondaryContainer: colors.pale,
+    onSecondaryContainer: colors.navy,
+    surface: colors.white,
+    onSurface: colors.navy,
+    onSurfaceVariant: colors.muted,
+    outline: colors.line,
+    outlineVariant: colors.line,
+    background: colors.cream,
+  },
+};
+
 function Shell() {
   const insets = useSafeAreaInsets();
+  const reducedMotion = useReducedMotion();
   const liquidGlassAvailable = useLiquidGlassAvailable();
   const { currency, pickerVisible, openPicker, closePicker } = useCurrency();
   const [roleMode, setRoleMode] = useState<AppRoleMode>('seeker');
@@ -176,6 +196,12 @@ function Shell() {
   }, [closeProfile]);
 
   const handleModalRequestClose = useCallback(() => {
+    if (Platform.OS === 'ios') {
+      // A protected page sheet also sends this event when a swipe is blocked.
+      if (!pickerVisible && !activeReservation) closeProfile();
+      return;
+    }
+
     if (pickerVisible) {
       closePicker();
     } else if (activeReservation) {
@@ -184,6 +210,8 @@ function Shell() {
       closeProfile();
     }
   }, [pickerVisible, closePicker, activeReservation, closeProfile]);
+
+  const overlayVisible = !!profile || pickerVisible;
 
   if (!fontsLoaded && !fontError) {
     return (
@@ -196,7 +224,11 @@ function Shell() {
   return (
     <View style={styles.screen}>
       <StatusBar style="dark" />
-      <View style={[styles.header, { paddingTop: insets.top + 8 }]}>
+      <View
+        style={[styles.header, { paddingTop: insets.top + 8 }]}
+        accessibilityElementsHidden={overlayVisible}
+        importantForAccessibility={overlayVisible ? 'no-hide-descendants' : 'auto'}
+      >
         <View style={styles.brand}>
           <View style={styles.mark}>
             <Text style={styles.markText}>K</Text>
@@ -208,6 +240,7 @@ function Shell() {
         <LiquidGlassGroup spacing={8} style={styles.headerRight}>
           <LiquidGlassSurface
             accessible
+            accessibilityRole="text"
             glassEffectStyle="regular"
             tintColor="#FFFFFFA8"
             style={styles.contextPill}
@@ -220,7 +253,7 @@ function Shell() {
             <Globe2 size={13} color={colors.blue} strokeWidth={2} />
             <Text style={styles.languageText}>{onboardingProfile.language}</Text>
           </LiquidGlassSurface>
-          <Pressable
+          <TouchableRipple
             testID="currency-selector-button"
             accessibilityRole="button"
             accessibilityLabel={`Home currency: ${currency}. Tap to change`}
@@ -228,7 +261,7 @@ function Shell() {
               void Haptics.selectionAsync();
               openPicker();
             }}
-            style={({ pressed }) => pressed && styles.tabPressed}
+            style={styles.currencyControl}
           >
             <LiquidGlassSurface
               glassEffectStyle="regular"
@@ -240,7 +273,7 @@ function Shell() {
               <Text style={styles.currencyText}>{currency}</Text>
               <ChevronDown size={12} color={colors.muted} strokeWidth={2.2} />
             </LiquidGlassSurface>
-          </Pressable>
+          </TouchableRipple>
         </LiquidGlassGroup>
       </View>
       <LiquidGlassSurface
@@ -440,36 +473,48 @@ function Shell() {
       )}
       {profile && (
         <Modal
-          transparent
           visible
-          animationType="none"
+          animationType={reducedMotion ? 'none' : 'slide'}
+          presentationStyle="pageSheet"
+          allowSwipeDismissal={!activeReservation && !pickerVisible}
+          statusBarTranslucent
+          navigationBarTranslucent
           onRequestClose={handleModalRequestClose}
         >
-          <View
-            style={StyleSheet.absoluteFill}
-            accessibilityElementsHidden={pickerVisible}
-            importantForAccessibility={pickerVisible ? 'no-hide-descendants' : 'auto'}
-          >
-            <Profile
-              helper={profile.helper}
-              initialServiceId={profile.service.id}
-              onClose={closeProfile}
-              reserving={pending === 'guest'}
-              onReserve={offering => void handleReserve(offering)}
-            />
-            {activeReservation && (
-              <BookingFlow
-                helper={profile.helper}
-                offering={activeReservation.offering}
-                session={activeReservation.session}
-                onBackToProfile={() => setReservation(null)}
-                onBookingCreated={addBooking}
-                onViewBookings={handleViewBookings}
-                onDoneToServices={handleDoneToServices}
-              />
-            )}
-          </View>
-          <CurrencyPickerOverlay />
+          <SafeAreaProvider style={styles.profileViewport}>
+            <View
+              style={styles.profileViewport}
+              accessibilityElementsHidden={pickerVisible}
+              importantForAccessibility={pickerVisible ? 'no-hide-descendants' : 'auto'}
+            >
+              <View
+                style={styles.profileViewport}
+                pointerEvents={activeReservation ? 'none' : 'auto'}
+                accessibilityElementsHidden={!!activeReservation}
+                importantForAccessibility={activeReservation ? 'no-hide-descendants' : 'auto'}
+              >
+                <Profile
+                  helper={profile.helper}
+                  initialServiceId={profile.service.id}
+                  onClose={closeProfile}
+                  reserving={pending === 'guest'}
+                  onReserve={offering => void handleReserve(offering)}
+                />
+              </View>
+              {activeReservation && (
+                <BookingFlow
+                  helper={profile.helper}
+                  offering={activeReservation.offering}
+                  session={activeReservation.session}
+                  onBackToProfile={() => setReservation(null)}
+                  onBookingCreated={addBooking}
+                  onViewBookings={handleViewBookings}
+                  onDoneToServices={handleDoneToServices}
+                />
+              )}
+            </View>
+            <CurrencyPickerOverlay />
+          </SafeAreaProvider>
         </Modal>
       )}
       {!profile && <CurrencyPickerOverlay />}
@@ -480,19 +525,24 @@ function Shell() {
 export default function App() {
   return (
     <SafeAreaProvider>
-      <CurrencyProvider>
-        <Shell />
-      </CurrencyProvider>
+      <PaperProvider theme={theme}>
+        <CurrencyProvider>
+          <Shell />
+        </CurrencyProvider>
+      </PaperProvider>
     </SafeAreaProvider>
   );
 }
 
 const styles = StyleSheet.create({
+  profileViewport: { flex: 1, backgroundColor: colors.cream },
   screen: { flex: 1, backgroundColor: colors.cream },
   loading: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.cream },
   header: {
     paddingHorizontal: 20,
     paddingBottom: 8,
+    flexWrap: 'wrap',
+    rowGap: 6,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -512,6 +562,7 @@ const styles = StyleSheet.create({
   wordmark: { fontFamily: 'Manrope_800ExtraBold', fontSize: 20, color: colors.navy, letterSpacing: -0.7 },
   wordmarkDot: { color: colors.blue },
   headerRight: {
+    flexWrap: 'wrap',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
@@ -530,7 +581,9 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#E8ECF2',
   },
+  currencyControl: { borderRadius: 999 },
   currencyPill: {
+    minHeight: 44,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 3,

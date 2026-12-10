@@ -55,10 +55,16 @@ tags:
     timeout: 15000
 - scrollUntilVisible:
     element:
-      id: "booking-slot-0"
+      id: "booking-time-picker"
     direction: DOWN
 - tapOn:
-    id: "booking-slot-0"
+    id: "booking-time-picker"
+- extendedWaitUntil:
+    visible: ".*–.*KST"
+    timeout: 15000
+- tapOn:
+    text: ".*–.*KST"
+    index: 0
 - scrollUntilVisible:
     element:
       text: ".*In person"

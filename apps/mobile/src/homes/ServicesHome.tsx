@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { Info } from 'lucide-react-native';
+import { Avatar, TouchableRipple } from 'react-native-paper';
 import { colors, getServiceExplanation, onboardingProfile } from '../data';
 import { LiquidGlassGroup, LiquidGlassSurface } from '../lib/liquidGlass';
 import type { HomeProps, ServiceItem } from '../types';
@@ -15,6 +16,8 @@ export default function ServicesHome({
   onRetry,
   onOpen,
 }: HomeProps) {
+  const { fontScale } = useWindowDimensions();
+  const columns = fontScale >= 1.5 ? 1 : 2;
   const [selectedServiceId, setSelectedServiceId] = useState<string | null>(
     services[0]?.id ?? null,
   );
@@ -28,11 +31,11 @@ export default function ServicesHome({
 
   const serviceRows = useMemo(() => {
     const rows: ServiceItem[][] = [];
-    for (let i = 0; i < services.length; i += 2) {
-      rows.push(services.slice(i, i + 2));
+    for (let i = 0; i < services.length; i += columns) {
+      rows.push(services.slice(i, i + columns));
     }
     return rows;
-  }, [services]);
+  }, [columns, services]);
 
   const selected =
     services.find(service => service.id === selectedServiceId) ?? services[0] ?? null;
@@ -65,13 +68,13 @@ export default function ServicesHome({
         <View style={styles.errorCard}>
           <Text style={styles.errorTitle}>Couldn’t load services</Text>
           <Text style={styles.errorCopy}>{error}</Text>
-          <Pressable
+          <TouchableRipple
             accessibilityRole="button"
             onPress={onRetry}
-            style={({ pressed }) => [styles.retryButton, pressed && styles.pressed]}
+            style={styles.retryButton}
           >
             <Text style={styles.retryButtonText}>Try again</Text>
-          </Pressable>
+          </TouchableRipple>
         </View>
       ) : selected ? (
         <>
@@ -86,7 +89,7 @@ export default function ServicesHome({
                 {row.map(service => {
                   const active = selected.id === service.id;
                   return (
-                    <Pressable
+                    <TouchableRipple
                       key={service.id}
                       accessibilityRole="button"
                       accessibilityState={{ selected: active }}
@@ -97,10 +100,7 @@ export default function ServicesHome({
                           setSelectedServiceId(service.id);
                         }
                       }}
-                      style={({ pressed }) => [
-                        styles.serviceTile,
-                        pressed && styles.pressed,
-                      ]}
+                      style={styles.serviceTile}
                     >
                       <LiquidGlassSurface
                         glassEffectStyle="regular"
@@ -112,21 +112,19 @@ export default function ServicesHome({
                           active && styles.serviceTileActiveFallback,
                         ]}
                       >
-                        <View style={[styles.iconWrap, active && styles.iconWrapActive]}>
-                          <ServiceIcon
-                            name={service.icon}
-                            size={18}
-                            color={active ? colors.white : colors.blue}
-                          />
-                        </View>
+                        <Avatar.Icon
+                          size={36}
+                          color={active ? colors.white : colors.blue}
+                          style={[styles.iconWrap, active && styles.iconWrapActive]}
+                          icon={({ color }) => <ServiceIcon name={service.icon} size={18} color={color} />}
+                        />
                         <Text
                           style={[styles.serviceName, active && styles.serviceNameActive]}
-                          numberOfLines={2}
                         >
                           {service.name}
                         </Text>
                       </LiquidGlassSurface>
-                    </Pressable>
+                    </TouchableRipple>
                   );
                 })}
               </LiquidGlassGroup>
@@ -211,7 +209,7 @@ const styles = StyleSheet.create({
     marginTop: 16,
     alignSelf: 'flex-start',
     paddingHorizontal: 16,
-    height: 40,
+    minHeight: 44,
     borderRadius: 12,
     backgroundColor: colors.pale,
     alignItems: 'center',
@@ -231,6 +229,7 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   sectionHeading: {
+    flexWrap: 'wrap',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -270,7 +269,6 @@ const styles = StyleSheet.create({
     borderColor: '#E8ECF2',
   },
   serviceTileActiveFallback: { backgroundColor: colors.blue, borderColor: colors.blue },
-  pressed: { opacity: 0.88, transform: [{ scale: 0.985 }] },
   iconWrap: {
     width: 36,
     height: 36,
