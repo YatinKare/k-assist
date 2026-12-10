@@ -3,6 +3,7 @@ import { ArrowUpRight, FileText, GraduationCap, House, Landmark, MapPin, Shoppin
 import { colors, onboardingProfile } from './data';
 import { useCurrency } from './lib/currency';
 import { formatApproxHomeCurrency } from './lib/format';
+import { LiquidGlassSurface } from './lib/liquidGlass';
 import type { HelperProfile } from './types';
 
 export function ServiceIcon({ name, size = 22, color = colors.blue }: {name: string; size?: number; color?: string}) {
@@ -40,65 +41,79 @@ export function HelperCard({
         pressed && styles.pressed,
       ]}
     >
-      <View
-        style={{
-          width: photoWidth,
-          height: photoHeight,
-          borderRadius: isRow ? 12 : 22,
-          overflow: 'hidden',
-        }}
+      <LiquidGlassSurface
+        glassEffectStyle="regular"
+        isInteractive
+        tintColor="#FFFFFFCC"
+        style={[styles.cardSurface, isRow && styles.rowSurface]}
+        fallbackStyle={[styles.cardFallback, isRow && styles.rowFallback]}
       >
-        <Image
-          source={helper.image}
-          resizeMode="cover"
-          style={{ width: photoWidth, height: photoHeight, backgroundColor: helper.color }}
-        />
-        {!isRow && (
-          <View pointerEvents="none" style={styles.photoBadge}>
-            <Text style={styles.badgeText}>{helper.availability}</Text>
-          </View>
-        )}
-      </View>
-      <View style={isRow ? styles.rowCopy : styles.cardCopy}>
-        <View style={styles.rowTop}>
-          <View style={styles.nameRow}>
-            <Text style={styles.name} numberOfLines={1}>{helper.name}</Text>
-            <ArrowUpRight size={17} color={colors.blue} />
-          </View>
-          <Text style={styles.language} numberOfLines={1}>
-            {onboardingProfile.language} · {helper.country}
-          </Text>
-          <View style={styles.areaRow}>
-            <MapPin size={12} color={colors.muted} />
-            <Text style={styles.area} numberOfLines={1}>{helper.area}, Busan</Text>
-          </View>
-        </View>
-        {!isRow && (
-          <Text style={styles.cardService} numberOfLines={1}>
-            {helper.services.slice(0, 2).join(' · ')}
-          </Text>
-        )}
-        <View style={styles.priceRow}>
-          <View>
-            <Text style={styles.price}>
-              {helper.rate}
-              <Text style={styles.perHour}> / hr</Text>
-            </Text>
-            {approxRate ? (
-              <Text style={styles.approxPrice} numberOfLines={1}>
-                {approxRate} / hr
-              </Text>
-            ) : null}
-          </View>
-          {isRow && (
-            <View style={styles.availabilityRow}>
-              <Text style={styles.availabilityText} numberOfLines={1}>
-                {helper.availability}
-              </Text>
-            </View>
+        <View
+          style={{
+            width: photoWidth,
+            height: photoHeight,
+            borderRadius: isRow ? 12 : 22,
+            overflow: 'hidden',
+          }}
+        >
+          <Image
+            source={helper.image}
+            resizeMode="cover"
+            style={{ width: photoWidth, height: photoHeight, backgroundColor: helper.color }}
+          />
+          {!isRow && (
+            <LiquidGlassSurface
+              pointerEvents="none"
+              glassEffectStyle="regular"
+              tintColor="#FFFFFFA8"
+              style={styles.photoBadge}
+              fallbackStyle={styles.photoBadgeFallback}
+            >
+              <Text style={styles.badgeText}>{helper.availability}</Text>
+            </LiquidGlassSurface>
           )}
         </View>
-      </View>
+        <View style={isRow ? styles.rowCopy : styles.cardCopy}>
+          <View style={styles.rowTop}>
+            <View style={styles.nameRow}>
+              <Text style={styles.name} numberOfLines={1}>{helper.name}</Text>
+              <ArrowUpRight size={17} color={colors.blue} />
+            </View>
+            <Text style={styles.language} numberOfLines={1}>
+              {onboardingProfile.language} · {helper.country}
+            </Text>
+            <View style={styles.areaRow}>
+              <MapPin size={12} color={colors.muted} />
+              <Text style={styles.area} numberOfLines={1}>{helper.area}, Busan</Text>
+            </View>
+          </View>
+          {!isRow && (
+            <Text style={styles.cardService} numberOfLines={1}>
+              {helper.services.slice(0, 2).join(' · ')}
+            </Text>
+          )}
+          <View style={styles.priceRow}>
+            <View>
+              <Text style={styles.price}>
+                {helper.rate}
+                <Text style={styles.perHour}> / hr</Text>
+              </Text>
+              {approxRate ? (
+                <Text style={styles.approxPrice} numberOfLines={1}>
+                  {approxRate} / hr
+                </Text>
+              ) : null}
+            </View>
+            {isRow && (
+              <View style={styles.availabilityRow}>
+                <Text style={styles.availabilityText} numberOfLines={1}>
+                  {helper.availability}
+                </Text>
+              </View>
+            )}
+          </View>
+        </View>
+      </LiquidGlassSurface>
     </Pressable>
   );
 }
@@ -107,22 +122,31 @@ const styles = StyleSheet.create({
   card: {
     width: 238,
     borderRadius: 24,
-    backgroundColor: colors.white,
+  },
+  row: {
+    width: '100%',
+    borderRadius: 16,
+  },
+  feature: { width: 'auto', marginHorizontal: 20, borderRadius: 24 },
+  cardSurface: {
+    borderRadius: 24,
     paddingBottom: 2,
     overflow: 'hidden',
   },
-  row: {
+  rowSurface: {
     width: '100%',
     flexDirection: 'row',
     alignItems: 'center',
     padding: 12,
     paddingBottom: 12,
     borderRadius: 16,
+  },
+  cardFallback: { backgroundColor: colors.white },
+  rowFallback: {
     backgroundColor: colors.white,
     borderWidth: 1,
     borderColor: '#E8ECF2',
   },
-  feature: { width: 'auto', marginHorizontal: 20, borderRadius: 24 },
   pressed: { opacity: 0.92, transform: [{ scale: 0.99 }] },
   cardCopy: { paddingHorizontal: 14, paddingTop: 12, paddingBottom: 14 },
   rowCopy: {
@@ -189,13 +213,14 @@ const styles = StyleSheet.create({
     position: 'absolute',
     left: 12,
     bottom: 12,
-    backgroundColor: '#FFFFFFED',
     borderRadius: 20,
+    overflow: 'hidden',
     paddingHorizontal: 10,
     paddingVertical: 7,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
   },
+  photoBadgeFallback: { backgroundColor: '#FFFFFFED' },
   badgeText: { color: colors.navy, fontFamily: 'Manrope_600SemiBold', fontSize: 10 },
 });

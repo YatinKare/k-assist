@@ -15,6 +15,7 @@ import {
 import { colors, onboardingProfile } from './src/data';
 import { cancelBooking, fetchCatalog, fetchMyBookings } from './src/lib/bookingApi';
 import { CurrencyPickerOverlay, CurrencyProvider, useCurrency } from './src/lib/currency';
+import { LiquidGlassGroup, LiquidGlassSurface, useLiquidGlassAvailable } from './src/lib/liquidGlass';
 import { isSupabaseConfigured } from './src/lib/supabase';
 import type {
   AppRoleMode,
@@ -41,6 +42,7 @@ const roleOptions = [
 
 function Shell() {
   const insets = useSafeAreaInsets();
+  const liquidGlassAvailable = useLiquidGlassAvailable();
   const { currency, pickerVisible, openPicker, closePicker } = useCurrency();
   const [roleMode, setRoleMode] = useState<AppRoleMode>('seeker');
   const [activeTab, setActiveTab] = useState<AppTab>('services');
@@ -216,10 +218,13 @@ function Shell() {
             K-Assist<Text style={styles.wordmarkDot}>.</Text>
           </Text>
         </View>
-        <View style={styles.headerRight}>
-          <View
+        <LiquidGlassGroup spacing={8} style={styles.headerRight}>
+          <LiquidGlassSurface
             accessible
+            glassEffectStyle="regular"
+            tintColor="#FFFFFFA8"
             style={styles.contextPill}
+            fallbackStyle={styles.contextPillFallback}
             accessibilityLabel={`${onboardingProfile.city}. Your onboarding language: ${onboardingProfile.language}`}
           >
             <MapPin size={13} color={colors.blue} strokeWidth={2.2} />
@@ -227,7 +232,7 @@ function Shell() {
             <View style={styles.contextDivider} />
             <Globe2 size={13} color={colors.blue} strokeWidth={2} />
             <Text style={styles.languageText}>{onboardingProfile.language}</Text>
-          </View>
+          </LiquidGlassSurface>
           <Pressable
             testID="currency-selector-button"
             accessibilityRole="button"
@@ -236,15 +241,26 @@ function Shell() {
               void Haptics.selectionAsync();
               openPicker();
             }}
-            style={({ pressed }) => [styles.currencyPill, pressed && styles.tabPressed]}
+            style={({ pressed }) => pressed && styles.tabPressed}
           >
-            <Text style={styles.currencyText}>{currency}</Text>
-            <ChevronDown size={12} color={colors.muted} strokeWidth={2.2} />
+            <LiquidGlassSurface
+              glassEffectStyle="regular"
+              isInteractive
+              tintColor="#FFFFFFA8"
+              style={styles.currencyPill}
+              fallbackStyle={styles.currencyPillFallback}
+            >
+              <Text style={styles.currencyText}>{currency}</Text>
+              <ChevronDown size={12} color={colors.muted} strokeWidth={2.2} />
+            </LiquidGlassSurface>
           </Pressable>
-        </View>
+        </LiquidGlassGroup>
       </View>
-      <View
+      <LiquidGlassSurface
+        glassEffectStyle="regular"
+        tintColor="#EEF2FAB0"
         style={styles.roleSwitch}
+        fallbackStyle={styles.roleSwitchFallback}
         accessibilityRole="tablist"
         accessibilityLabel="Role mode"
         accessibilityElementsHidden={!!profile || pickerVisible}
@@ -270,7 +286,7 @@ function Shell() {
             </Pressable>
           );
         })}
-      </View>
+      </LiquidGlassSurface>
       <View
         style={[styles.content, roleMode === 'helper' && styles.hidden]}
         accessibilityElementsHidden={!!profile || pickerVisible || roleMode === 'helper'}
@@ -319,62 +335,83 @@ function Shell() {
         </View>
       ) : (
         <View
-          accessibilityRole="tablist"
-          accessibilityElementsHidden={!!profile || pickerVisible}
-          importantForAccessibility={profile || pickerVisible ? 'no-hide-descendants' : 'auto'}
-          style={[styles.tabBar, { paddingBottom: Math.max(insets.bottom, 12) }]}
+          pointerEvents="box-none"
+          style={[
+            styles.tabBarWrap,
+            !liquidGlassAvailable && styles.tabBarWrapFallback,
+            { bottom: Math.max(insets.bottom, 12) },
+          ]}
         >
-          <Pressable
-            accessibilityRole="tab"
-            accessibilityState={{ selected: activeTab === 'services' }}
-            accessibilityLabel="Services"
-            onPress={() => handleSelectTab('services')}
-            style={({ pressed }) => [styles.tabItem, pressed && styles.tabPressed]}
+          <LiquidGlassSurface
+            glassEffectStyle="regular"
+            isInteractive
+            tintColor="#FFFFFFB8"
+            accessibilityRole="tablist"
+            accessibilityElementsHidden={!!profile || pickerVisible}
+            importantForAccessibility={profile || pickerVisible ? 'no-hide-descendants' : 'auto'}
+            style={styles.tabBarSurface}
+            fallbackStyle={styles.tabBarFallback}
           >
-            <Compass
-              size={20}
-              color={activeTab === 'services' ? colors.blue : colors.muted}
-              strokeWidth={activeTab === 'services' ? 2.2 : 1.8}
-            />
-            <Text
-              style={[
-                styles.tabLabel,
-                activeTab === 'services' && styles.tabLabelActive,
+            <Pressable
+              accessibilityRole="tab"
+              accessibilityState={{ selected: activeTab === 'services' }}
+              accessibilityLabel="Services"
+              onPress={() => handleSelectTab('services')}
+              style={({ pressed }) => [
+                styles.tabItem,
+                activeTab === 'services' && styles.tabItemActive,
+                pressed && styles.tabPressed,
               ]}
             >
-              Services
-            </Text>
-          </Pressable>
-          <Pressable
-            accessibilityRole="tab"
-            accessibilityState={{ selected: activeTab === 'bookings' }}
-            accessibilityLabel={
-              bookings.length > 0 ? `My bookings, ${bookings.length}` : 'My bookings'
-            }
-            onPress={() => handleSelectTab('bookings')}
-            style={({ pressed }) => [styles.tabItem, pressed && styles.tabPressed]}
-          >
-            <View style={styles.tabIconRow}>
-              <CalendarCheck
+              <Compass
                 size={20}
-                color={activeTab === 'bookings' ? colors.blue : colors.muted}
-                strokeWidth={activeTab === 'bookings' ? 2.2 : 1.8}
+                color={activeTab === 'services' ? colors.blue : colors.muted}
+                strokeWidth={activeTab === 'services' ? 2.2 : 1.8}
               />
-              {bookings.length > 0 ? (
-                <View style={styles.tabBadge}>
-                  <Text style={styles.tabBadgeText}>{bookings.length}</Text>
-                </View>
-              ) : null}
-            </View>
-            <Text
-              style={[
-                styles.tabLabel,
-                activeTab === 'bookings' && styles.tabLabelActive,
+              <Text
+                style={[
+                  styles.tabLabel,
+                  activeTab === 'services' && styles.tabLabelActive,
+                ]}
+              >
+                Services
+              </Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="tab"
+              accessibilityState={{ selected: activeTab === 'bookings' }}
+              accessibilityLabel={
+                bookings.length > 0 ? `My bookings, ${bookings.length}` : 'My bookings'
+              }
+              onPress={() => handleSelectTab('bookings')}
+              style={({ pressed }) => [
+                styles.tabItem,
+                activeTab === 'bookings' && styles.tabItemActive,
+                pressed && styles.tabPressed,
               ]}
             >
-              My bookings
-            </Text>
-          </Pressable>
+              <View style={styles.tabIconRow}>
+                <CalendarCheck
+                  size={20}
+                  color={activeTab === 'bookings' ? colors.blue : colors.muted}
+                  strokeWidth={activeTab === 'bookings' ? 2.2 : 1.8}
+                />
+                {bookings.length > 0 ? (
+                  <View style={styles.tabBadge}>
+                    <Text style={styles.tabBadgeText}>{bookings.length}</Text>
+                  </View>
+                ) : null}
+              </View>
+              <Text
+                style={[
+                  styles.tabLabel,
+                  activeTab === 'bookings' && styles.tabLabelActive,
+                ]}
+              >
+                My bookings
+              </Text>
+            </Pressable>
+          </LiquidGlassSurface>
         </View>
       )}
       {profile && (
@@ -457,23 +494,29 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: colors.white,
-    borderWidth: 1,
-    borderColor: '#E8ECF2',
     paddingHorizontal: 10,
     paddingVertical: 7,
     borderRadius: 999,
+    overflow: 'hidden',
+  },
+  contextPillFallback: {
+    backgroundColor: colors.white,
+    borderWidth: 1,
+    borderColor: '#E8ECF2',
   },
   currencyPill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 3,
-    backgroundColor: colors.white,
-    borderWidth: 1,
-    borderColor: '#E8ECF2',
     paddingHorizontal: 9,
     paddingVertical: 7,
     borderRadius: 999,
+    overflow: 'hidden',
+  },
+  currencyPillFallback: {
+    backgroundColor: colors.white,
+    borderWidth: 1,
+    borderColor: '#E8ECF2',
   },
   currencyText: {
     fontFamily: 'Manrope_700Bold',
@@ -490,6 +533,9 @@ const styles = StyleSheet.create({
     marginBottom: 4,
     padding: 3,
     borderRadius: 14,
+    overflow: 'hidden',
+  },
+  roleSwitchFallback: {
     borderWidth: 1,
     borderColor: colors.line,
     backgroundColor: colors.pale,
@@ -505,26 +551,53 @@ const styles = StyleSheet.create({
     minHeight: 36,
     borderRadius: 10,
   },
-  roleOptionSelected: { backgroundColor: colors.white },
+  roleOptionSelected: {
+    backgroundColor: colors.white,
+    shadowColor: '#0F172A',
+    shadowOpacity: 0.06,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 2,
+  },
   roleLabel: { fontFamily: 'Manrope_700Bold', color: colors.muted, fontSize: 13 },
   roleLabelSelected: { color: colors.blue },
   content: { flex: 1 },
   hidden: { display: 'none' },
-  tabBar: {
+  tabBarWrap: {
+    position: 'absolute',
+    left: 20,
+    right: 20,
+  },
+  tabBarWrapFallback: {
+    borderRadius: 28,
+    shadowColor: '#0F172A',
+    shadowOpacity: 0.08,
+    shadowRadius: 16,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 8,
+  },
+  tabBarSurface: {
     flexDirection: 'row',
-    backgroundColor: '#F7F6F2FA',
-    borderTopWidth: 1,
-    borderTopColor: colors.line,
-    paddingTop: 8,
-    paddingHorizontal: 20,
-    gap: 12,
+    borderRadius: 28,
+    overflow: 'hidden',
+    padding: 6,
+    gap: 6,
+  },
+  tabBarFallback: {
+    backgroundColor: '#F7F6F2F2',
+    borderWidth: 1,
+    borderColor: '#E8ECF2',
   },
   tabItem: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 4,
-    paddingVertical: 4,
+    paddingVertical: 8,
+    borderRadius: 20,
+  },
+  tabItemActive: {
+    backgroundColor: 'rgba(46, 111, 242, 0.12)',
   },
   tabPressed: { opacity: 0.75 },
   tabIconRow: {

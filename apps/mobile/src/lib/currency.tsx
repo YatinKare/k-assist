@@ -5,6 +5,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Haptics from 'expo-haptics';
 import { Check, X } from 'lucide-react-native';
 import { colors } from '../data';
+import { LiquidGlassSurface } from './liquidGlass';
 import {
   SUPPORTED_HOME_CURRENCIES,
   detectDefaultHomeCurrency,
@@ -115,7 +116,13 @@ export function CurrencyPickerOverlay() {
         accessibilityLabel="Close currency picker"
         onPress={closePicker}
       />
-      <View style={styles.sheet} accessibilityViewIsModal>
+      <LiquidGlassSurface
+        glassEffectStyle="regular"
+        tintColor="#FFFFFFD6"
+        style={styles.sheet}
+        fallbackStyle={styles.sheetFallback}
+        accessibilityViewIsModal
+      >
         <View style={styles.header}>
           <View style={styles.headerText}>
             <Text style={styles.title}>Display currency</Text>
@@ -127,9 +134,17 @@ export function CurrencyPickerOverlay() {
             accessibilityRole="button"
             accessibilityLabel="Close currency picker"
             onPress={closePicker}
-            style={({ pressed }) => [styles.closeButton, pressed && styles.pressed]}
+            style={({ pressed }) => pressed && styles.pressed}
           >
-            <X size={18} color={colors.navy} strokeWidth={2.2} />
+            <LiquidGlassSurface
+              glassEffectStyle="regular"
+              isInteractive
+              tintColor="#FFFFFFB8"
+              style={styles.closeButtonSurface}
+              fallbackStyle={styles.closeButtonFallback}
+            >
+              <X size={18} color={colors.navy} strokeWidth={2.2} />
+            </LiquidGlassSurface>
           </Pressable>
         </View>
 
@@ -177,7 +192,7 @@ export function CurrencyPickerOverlay() {
             );
           })}
         </ScrollView>
-      </View>
+      </LiquidGlassSurface>
     </View>
   );
 }
@@ -200,10 +215,12 @@ const styles = StyleSheet.create({
     padding: 16,
   },
   sheet: {
-    backgroundColor: colors.white,
     borderRadius: 24,
     maxHeight: '78%',
     overflow: 'hidden',
+  },
+  sheetFallback: {
+    backgroundColor: colors.white,
     borderWidth: 1,
     borderColor: '#E8ECF2',
   },
@@ -235,13 +252,16 @@ const styles = StyleSheet.create({
     fontSize: 12,
     lineHeight: 17,
   },
-  closeButton: {
+  closeButtonSurface: {
     width: 34,
     height: 34,
     borderRadius: 17,
-    backgroundColor: colors.cream,
+    overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  closeButtonFallback: {
+    backgroundColor: colors.cream,
   },
   list: {
     flexGrow: 0,
