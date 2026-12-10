@@ -1,10 +1,7 @@
-import { useRef } from 'react';
 import { Image, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { ArrowUpRight, FileText, GraduationCap, House, Landmark, MapPin, ShoppingBag, Smartphone } from 'lucide-react-native';
-import { MorphCardSource, getViewTag } from 'react-native-morph-card';
 import { colors, onboardingProfile } from './data';
 import type { HelperProfile } from './types';
-import { useReducedMotion } from './useReducedMotion';
 
 export function ServiceIcon({ name, size = 22, color = colors.blue }: {name: string; size?: number; color?: string}) {
   const Icon = ({ Landmark, Smartphone, FileText, House, GraduationCap, ShoppingBag } as const)[name as 'Landmark'] ?? House;
@@ -17,39 +14,39 @@ export function HelperCard({
   variant = 'portrait',
 }: {
   helper: HelperProfile;
-  onOpen: (helper: HelperProfile, sourceTag: number) => void;
+  onOpen: (helper: HelperProfile) => void;
   variant?: 'portrait' | 'row' | 'feature';
 }) {
   const { width } = useWindowDimensions();
-  const reducedMotion = useReducedMotion();
-  const source = useRef(null);
   const isRow = variant === 'row';
   const isFeature = variant === 'feature';
   const photoWidth = isRow ? 84 : isFeature ? width - 40 : 238;
   const photoHeight = isRow ? 96 : isFeature ? 214 : 200;
-  const open = (tag: number) => {
-    onOpen(helper, tag);
-  };
   return (
-    <View style={[styles.card, isRow && styles.row, isFeature && styles.feature]}>
-      <View style={{ width: photoWidth, height: photoHeight }}>
-        <MorphCardSource
-          ref={source}
-          width={photoWidth}
-          height={photoHeight}
-          borderRadius={isRow ? 12 : 22}
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`View ${helper.name}'s profile`}
+      onPress={() => onOpen(helper)}
+      style={({ pressed }) => [
+        styles.card,
+        isRow && styles.row,
+        isFeature && styles.feature,
+        pressed && styles.pressed,
+      ]}
+    >
+      <View
+        style={{
+          width: photoWidth,
+          height: photoHeight,
+          borderRadius: isRow ? 12 : 22,
+          overflow: 'hidden',
+        }}
+      >
+        <Image
+          source={helper.image}
           resizeMode="cover"
-          duration={reducedMotion ? 1 : 360}
-          expandDuration={reducedMotion ? 1 : 460}
-          onPress={open}
-        >
-          <Image
-            source={helper.image}
-            resizeMode="cover"
-            style={{ width: photoWidth, height: photoHeight, backgroundColor: helper.color }}
-            accessibilityLabel={`View ${helper.name}'s profile`}
-          />
-        </MorphCardSource>
+          style={{ width: photoWidth, height: photoHeight, backgroundColor: helper.color }}
+        />
         {!isRow && (
           <View pointerEvents="none" style={styles.photoBadge}>
             <View style={styles.dot} />
@@ -57,15 +54,7 @@ export function HelperCard({
           </View>
         )}
       </View>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={`View ${helper.name}'s profile`}
-        style={isRow ? styles.rowCopy : styles.cardCopy}
-        onPress={() => {
-          const tag = getViewTag(source);
-          if (tag) open(tag);
-        }}
-      >
+      <View style={isRow ? styles.rowCopy : styles.cardCopy}>
         <View style={styles.rowTop}>
           <View style={styles.nameRow}>
             <Text style={styles.name} numberOfLines={1}>{helper.name}</Text>
@@ -98,8 +87,8 @@ export function HelperCard({
             </View>
           )}
         </View>
-      </Pressable>
-    </View>
+      </View>
+    </Pressable>
   );
 }
 
@@ -123,6 +112,7 @@ const styles = StyleSheet.create({
     borderColor: '#E8ECF2',
   },
   feature: { width: 'auto', marginHorizontal: 20, borderRadius: 24 },
+  pressed: { opacity: 0.92, transform: [{ scale: 0.99 }] },
   cardCopy: { paddingHorizontal: 14, paddingTop: 12, paddingBottom: 14 },
   rowCopy: {
     flex: 1,

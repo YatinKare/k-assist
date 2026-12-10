@@ -1,10 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { AccessibilityInfo, Alert, Animated, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { AccessibilityInfo, Alert, Animated, Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 import { ArrowLeft, ArrowUpRight, Check, Globe2, Heart, MapPin, MessageCircle } from 'lucide-react-native';
 import { GlassView } from 'expo-glass-effect';
-import { MorphCardTarget, useMorphTarget } from 'react-native-morph-card';
 import { colors } from './data';
 import { formatKrw } from './lib/format';
 import type { HelperOffering, HelperProfile } from './types';
@@ -14,7 +13,6 @@ import { useReducedMotion } from './useReducedMotion';
 type ProfileProps = {
   helper: HelperProfile;
   initialServiceId?: string;
-  sourceTag: number;
   onClose: () => void;
   onReserve: (offering: HelperOffering) => void;
 };
@@ -22,16 +20,15 @@ type ProfileProps = {
 export default function Profile({
   helper,
   initialServiceId,
-  sourceTag,
   onClose,
   onReserve,
 }: ProfileProps) {
   const insets = useSafeAreaInsets();
   const reducedMotion = useReducedMotion();
-  const content = useRef(new Animated.Value(0)).current;
+  const progress = useRef(new Animated.Value(reducedMotion ? 1 : 0)).current;
   const scrollY = useRef(new Animated.Value(0)).current;
   const closing = useRef(false);
-  const ready = useRef(false);
+  const closed = useRef(false);
   const [saved, setSaved] = useState(false);
   const [selectedOfferingId, setSelectedOfferingId] = useState<string | null>(() => {
     if (initialServiceId) {
@@ -42,30 +39,69 @@ export default function Profile({
   });
   const selectedOffering =
     helper.offerings.find(o => o.id === selectedOfferingId) ?? helper.offerings[0];
-  const navigation = useMemo(() => ({ goBack: onClose }), [onClose]);
-  const { dismiss } = useMorphTarget({ sourceTag, navigation });
   useEffect(() => {
-    const timer = setTimeout(() => { ready.current = true; }, reducedMotion ? 180 : 680);
     AccessibilityInfo.announceForAccessibility(`${helper.name}, helper profile`);
-    Animated.timing(content, { toValue: 1, delay: reducedMotion ? 0 : 220, duration: reducedMotion ? 0 : 280, useNativeDriver: true }).start();
-    return () => clearTimeout(timer);
-  }, [content, helper.name, reducedMotion]);
+    if (closing.current) return;
+    if (reducedMotion) {
+      progress.setValue(1);
+      return;
+    }
+    Animated.timing(progress, {
+      toValue: 1,
+      duration: 240,
+      useNativeDriver: true,
+    }).start();
+  }, [helper.name, progress, reducedMotion]);
+  const finishClose = () => {
+    if (closed.current) return;
+    closed.current = true;
+    onClose();
+  };
   const close = () => {
-    if (closing.current || !ready.current) return;
+    if (closing.current) return;
     closing.current = true;
-    Animated.timing(content, { toValue: 0, duration: reducedMotion ? 0 : 140, useNativeDriver: true }).start();
-    void dismiss();
+    if (reducedMotion) {
+      finishClose();
+      return;
+    }
+    Animated.timing(progress, {
+      toValue: 0,
+      duration: 180,
+      useNativeDriver: true,
+    }).start(() => {
+      finishClose();
+    });
   };
   return (
-    <View style={styles.screen} accessibilityViewIsModal>
+    <Animated.View
+      style={[
+        styles.screen,
+        {
+          opacity: progress,
+          transform: [
+            {
+              translateY: progress.interpolate({
+                inputRange: [0, 1],
+                outputRange: [24, 0],
+              }),
+            },
+          ],
+        },
+      ]}
+      accessibilityViewIsModal
+    >
       <Animated.ScrollView
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{ paddingBottom: 104 + insets.bottom }}
         scrollEventThrottle={16}
         onScroll={Animated.event([{ nativeEvent: { contentOffset: { y: scrollY } } }], { useNativeDriver: true })}
       >
-        <MorphCardTarget sourceTag={sourceTag} width="100%" height={312 + insets.top} borderRadius={0} collapseDuration={reducedMotion ? 1 : 360} />
-        <Animated.View style={[styles.body, { opacity: content, transform: [{ translateY: content.interpolate({ inputRange: [0, 1], outputRange: [18, 0] }) }] }]}>
+        <Image
+          source={helper.image}
+          resizeMode="cover"
+          style={{ width: '100%', height: 312 + insets.top, backgroundColor: helper.color }}
+        />
+        <View style={styles.body}>
           <View style={styles.handle} />
           <View style={styles.overline}>
             <View style={styles.dot} />
@@ -150,7 +186,7 @@ export default function Profile({
             <Text style={styles.noteTitle}>Online or by your side</Text>
             <Text style={styles.noteText}>Talk through what you need, then decide how you’d like to meet.</Text>
           </View>
-        </Animated.View>
+        </View>
       </Animated.ScrollView>
       <Animated.View
         pointerEvents="none"
@@ -160,7 +196,7 @@ export default function Profile({
           {
             height: insets.top + 56,
             paddingTop: insets.top,
-            opacity: Animated.multiply(content, scrollY.interpolate({ inputRange: [210, 270], outputRange: [0, 1], extrapolate: 'clamp' })),
+            opacity: Animated.multiply(progress, scrollY.interpolate({ inputRange: [210, 270], outputRange: [0, 1], extrapolate: 'clamp' })),
           },
         ]}
       >
@@ -173,7 +209,7 @@ export default function Profile({
           </Pressable>
         </GlassView>
       </View>
-      <Animated.View style={[styles.bottom, { paddingBottom: Math.max(insets.bottom, 16), opacity: content }]}>
+      <Animated.View style={[styles.bottom, { paddingBottom: Math.max(insets.bottom, 16), opacity: progress }]}>
         <View style={styles.rate}>
           <Text style={styles.rateValue}>
             {selectedOffering ? formatKrw(selectedOffering.priceKrw) : helper.rate}
@@ -211,7 +247,7 @@ export default function Profile({
           <ArrowUpRight size={17} color="white" />
         </Pressable>
       </Animated.View>
-    </View>
+    </Animated.View>
   );
 }
 const styles = StyleSheet.create({
