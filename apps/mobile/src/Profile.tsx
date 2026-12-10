@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, Alert, Animated, Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
-import { ArrowLeft, ArrowUpRight, Check, Globe2, Heart, MapPin, MessageCircle } from 'lucide-react-native';
+import { ArrowLeft, ArrowUpRight, Check, Circle, Globe2, Heart, MapPin, MessageCircle } from 'lucide-react-native';
 import { GlassView } from 'expo-glass-effect';
 import { colors } from './data';
 import { formatKrw } from './lib/format';
@@ -102,7 +102,6 @@ export default function Profile({
           style={{ width: '100%', height: 312 + insets.top, backgroundColor: helper.color }}
         />
         <View style={styles.body}>
-          <View style={styles.handle} />
           <View style={styles.nameRow}>
             <Text style={styles.name}>{helper.name}</Text>
             <Pressable
@@ -121,11 +120,8 @@ export default function Profile({
           </View>
           <Text style={styles.tagline}>{helper.tagline}</Text>
           <View style={styles.languageBox}>
-            <Globe2 size={21} color={colors.blue} />
-            <View style={{ flex: 1 }}>
-              <Text style={styles.languageTitle}>A conversation that feels easy</Text>
-              <Text style={styles.languageText}>{helper.languages.join(' · ')}</Text>
-            </View>
+            <Globe2 size={16} color={colors.blue} />
+            <Text style={styles.languageText}>{helper.languages.join(' · ')}</Text>
           </View>
           <Text style={styles.sectionTitle}>A little about me</Text>
           <Text style={styles.bio}>{helper.bio}</Text>
@@ -171,16 +167,12 @@ export default function Profile({
                         <Check size={12} color={colors.white} strokeWidth={2.5} />
                       </View>
                     ) : (
-                      <ArrowUpRight size={17} color="#A0ACC0" />
+                      <Circle size={20} color="#C4CDD9" strokeWidth={1.75} />
                     )}
                   </View>
                 </Pressable>
               );
             })}
-          </View>
-          <View style={styles.note}>
-            <Text style={styles.noteTitle}>Online or by your side</Text>
-            <Text style={styles.noteText}>Talk through what you need, then decide how you’d like to meet.</Text>
           </View>
         </View>
       </Animated.ScrollView>
@@ -248,18 +240,16 @@ export default function Profile({
 }
 const styles = StyleSheet.create({
   screen: { ...StyleSheet.absoluteFillObject, backgroundColor: colors.cream, zIndex: 20 },
-  body: { backgroundColor: colors.cream, borderTopLeftRadius: 24, borderTopRightRadius: 24, marginTop: -24, paddingTop: 12, paddingHorizontal: 20, paddingBottom: 16 },
-  handle: { width: 36, height: 4, borderRadius: 2, backgroundColor: '#D6DAE2', alignSelf: 'center', marginBottom: 20 },
+  body: { backgroundColor: colors.cream, borderTopLeftRadius: 24, borderTopRightRadius: 24, marginTop: -24, paddingTop: 20, paddingHorizontal: 20, paddingBottom: 16 },
   nameRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginTop: 4 },
   name: { color: colors.navy, fontFamily: 'Manrope_800ExtraBold', fontSize: 28, lineHeight: 34, letterSpacing: -0.8, flex: 1 },
   save: { width: 40, height: 40, borderRadius: 20, backgroundColor: colors.white, borderWidth: 1, borderColor: '#E8ECF2', alignItems: 'center', justifyContent: 'center' },
   location: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 4 },
   meta: { color: colors.muted, fontFamily: 'Manrope_500Medium', fontSize: 13, lineHeight: 18 },
   tagline: { color: colors.navy, fontFamily: 'Manrope_600SemiBold', fontSize: 18, lineHeight: 26, letterSpacing: -0.3, marginTop: 16 },
-  languageBox: { marginTop: 20, borderRadius: 16, padding: 16, backgroundColor: '#EAF0FF', flexDirection: 'row', alignItems: 'center', gap: 12 },
-  languageTitle: { color: colors.navy, fontFamily: 'Manrope_700Bold', fontSize: 13, lineHeight: 18 },
-  languageText: { color: colors.blue, fontFamily: 'Manrope_500Medium', fontSize: 12, lineHeight: 17, marginTop: 4 },
-  sectionTitle: { color: colors.navy, fontFamily: 'Manrope_800ExtraBold', fontSize: 18, lineHeight: 24, letterSpacing: -0.4, marginTop: 28, marginBottom: 12 },
+  languageBox: { marginTop: 14, borderRadius: 12, paddingVertical: 10, paddingHorizontal: 14, backgroundColor: '#EAF0FF', flexDirection: 'row', alignItems: 'center', gap: 8 },
+  languageText: { color: colors.blue, fontFamily: 'Manrope_600SemiBold', fontSize: 13, lineHeight: 18, flex: 1 },
+  sectionTitle: { color: colors.navy, fontFamily: 'Manrope_800ExtraBold', fontSize: 18, lineHeight: 24, letterSpacing: -0.4, marginTop: 24, marginBottom: 12 },
   bio: { color: colors.muted, fontFamily: 'Manrope_400Regular', fontSize: 14, lineHeight: 22 },
   servicesCard: { backgroundColor: colors.white, borderRadius: 16, borderWidth: 1, borderColor: '#E8ECF2', overflow: 'hidden' },
   service: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 12 },
@@ -273,9 +263,6 @@ const styles = StyleSheet.create({
   offeringPrice: { color: colors.navy, fontFamily: 'Manrope_700Bold', fontSize: 12 },
   offeringPriceSelected: { color: colors.blue },
   checkBadge: { width: 20, height: 20, borderRadius: 10, backgroundColor: colors.blue, alignItems: 'center', justifyContent: 'center' },
-  note: { marginTop: 20, borderRadius: 16, padding: 16, backgroundColor: '#EFEDE7' },
-  noteTitle: { color: colors.navy, fontFamily: 'Manrope_700Bold', fontSize: 14, lineHeight: 19 },
-  noteText: { color: colors.muted, fontFamily: 'Manrope_400Regular', fontSize: 13, lineHeight: 19, marginTop: 4 },
   topActions: { position: 'absolute', left: 20 },
   closeGlass: { borderRadius: 20, overflow: 'hidden', backgroundColor: '#FFFFFF30' },
   close: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
