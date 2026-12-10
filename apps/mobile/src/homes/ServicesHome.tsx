@@ -145,7 +145,7 @@ export default function ServicesHome({
                 <HelperCard
                   key={helper.id}
                   helper={helper}
-                  onOpen={(openedHelper, sourceTag) => onOpen(openedHelper, sourceTag, selected)}
+                  onOpen={openedHelper => onOpen(openedHelper, selected)}
                   variant="row"
                 />
               ))}

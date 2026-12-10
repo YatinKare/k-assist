@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -49,8 +49,8 @@ function Shell() {
   const [profile, setProfile] = useState<{
     helper: HelperProfile;
     service: ServiceItem;
-    sourceTag: number;
   } | null>(null);
+  const profileOpenRef = useRef(false);
   const [bookingOffering, setBookingOffering] = useState<HelperOffering | null>(null);
 
   const [fontsLoaded, fontError] = useFonts({
@@ -114,18 +114,17 @@ function Shell() {
   }, [loadCatalog, loadBookings]);
 
   const closeProfile = useCallback(() => {
+    profileOpenRef.current = false;
     setBookingOffering(null);
     setProfile(null);
   }, []);
 
-  const open: OpenHelper = useCallback(
-    (helper, sourceTag, service) => {
-      if (profile) return;
-      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-      setProfile({ helper, service, sourceTag });
-    },
-    [profile],
-  );
+  const open: OpenHelper = useCallback((helper, service) => {
+    if (profileOpenRef.current) return;
+    profileOpenRef.current = true;
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    setProfile({ helper, service });
+  }, []);
 
   const handleSelectTab = useCallback(
     (tab: AppTab) => {
@@ -149,6 +148,7 @@ function Shell() {
   );
 
   const handleViewBookings = useCallback(() => {
+    profileOpenRef.current = false;
     setBookingOffering(null);
     setProfile(null);
     setActiveTab('bookings');
@@ -156,6 +156,7 @@ function Shell() {
   }, [loadBookings]);
 
   const handleDoneToServices = useCallback(() => {
+    profileOpenRef.current = false;
     setBookingOffering(null);
     setProfile(null);
     setActiveTab('services');
@@ -304,7 +305,6 @@ function Shell() {
           <Profile
             helper={profile.helper}
             initialServiceId={profile.service.id}
-            sourceTag={profile.sourceTag}
             onClose={closeProfile}
             onReserve={setBookingOffering}
           />

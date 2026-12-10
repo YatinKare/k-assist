@@ -14,7 +14,7 @@ export type {
 } from './lib/bookingApi';
 
 export type AppTab = 'services' | 'bookings';
-export type OpenHelper = (helper: HelperProfile, sourceTag: number, service: ServiceItem) => void;
+export type OpenHelper = (helper: HelperProfile, service: ServiceItem) => void;
 export type HomeProps = {
   services: ServiceItem[];
   helpers: HelperProfile[];
