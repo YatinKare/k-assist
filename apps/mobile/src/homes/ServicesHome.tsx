@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import * as Haptics from 'expo-haptics';
-import { colors, onboardingProfile } from '../data';
+import { Info } from 'lucide-react-native';
+import { colors, getServiceExplanation, onboardingProfile } from '../data';
 import type { HomeProps, ServiceItem } from '../types';
 import { HelperCard, ServiceIcon } from '../ui';
 
@@ -88,7 +89,7 @@ export default function ServicesHome({
                       key={service.id}
                       accessibilityRole="button"
                       accessibilityState={{ selected: active }}
-                      accessibilityLabel={`${service.name}. ${service.description}`}
+                      accessibilityLabel={`${service.name}. ${getServiceExplanation(service)}`}
                       onPress={() => {
                         if (service.id !== selected.id) {
                           void Haptics.selectionAsync();
@@ -119,6 +120,11 @@ export default function ServicesHome({
                 })}
               </View>
             ))}
+          </View>
+
+          <View testID="selected-service-explanation" style={styles.explanationBanner}>
+            <Info size={15} color={colors.blue} />
+            <Text style={styles.explanationText}>{getServiceExplanation(selected)}</Text>
           </View>
 
           <View style={styles.helpersHeader}>
@@ -258,7 +264,26 @@ const styles = StyleSheet.create({
     fontFamily: 'Manrope_700Bold',
   },
   serviceNameActive: { color: colors.white },
-  helpersHeader: { marginTop: 28, marginBottom: 12 },
+  explanationBanner: {
+    backgroundColor: colors.pale,
+    borderColor: '#DCE6FF',
+    borderWidth: 1,
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    marginTop: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  explanationText: {
+    color: colors.navy,
+    fontSize: 13,
+    lineHeight: 18,
+    fontFamily: 'Manrope_500Medium',
+    flex: 1,
+  },
+  helpersHeader: { marginTop: 20, marginBottom: 12 },
   helpersTitle: {
     color: colors.navy,
     fontSize: 18,
