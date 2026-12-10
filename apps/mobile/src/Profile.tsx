@@ -1,14 +1,31 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AccessibilityInfo, Animated, Pressable, StyleSheet, Text, View } from 'react-native';
+import { AccessibilityInfo, Alert, Animated, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowLeft, ArrowUpRight, Globe2, Heart, MapPin, MessageCircle } from 'lucide-react-native';
+import * as Haptics from 'expo-haptics';
+import { ArrowLeft, ArrowUpRight, Check, Globe2, Heart, MapPin, MessageCircle } from 'lucide-react-native';
 import { GlassView } from 'expo-glass-effect';
 import { MorphCardTarget, useMorphTarget } from 'react-native-morph-card';
-import { colors, services, type Helper } from './data';
+import { colors } from './data';
+import { formatKrw } from './lib/format';
+import type { HelperOffering, HelperProfile } from './types';
 import { ServiceIcon } from './ui';
 import { useReducedMotion } from './useReducedMotion';
 
-export default function Profile({ helper, sourceTag, onClose }: {helper: Helper; sourceTag: number; onClose: () => void}) {
+type ProfileProps = {
+  helper: HelperProfile;
+  initialServiceId?: string;
+  sourceTag: number;
+  onClose: () => void;
+  onReserve: (offering: HelperOffering) => void;
+};
+
+export default function Profile({
+  helper,
+  initialServiceId,
+  sourceTag,
+  onClose,
+  onReserve,
+}: ProfileProps) {
   const insets = useSafeAreaInsets();
   const reducedMotion = useReducedMotion();
   const content = useRef(new Animated.Value(0)).current;
@@ -16,6 +33,15 @@ export default function Profile({ helper, sourceTag, onClose }: {helper: Helper;
   const closing = useRef(false);
   const ready = useRef(false);
   const [saved, setSaved] = useState(false);
+  const [selectedOfferingId, setSelectedOfferingId] = useState<string | null>(() => {
+    if (initialServiceId) {
+      const matched = helper.offerings.find(o => o.serviceId === initialServiceId);
+      if (matched) return matched.id;
+    }
+    return helper.offerings[0]?.id ?? null;
+  });
+  const selectedOffering =
+    helper.offerings.find(o => o.id === selectedOfferingId) ?? helper.offerings[0];
   const navigation = useMemo(() => ({ goBack: onClose }), [onClose]);
   const { dismiss } = useMorphTarget({ sourceTag, navigation });
   useEffect(() => {
@@ -73,19 +99,50 @@ export default function Profile({ helper, sourceTag, onClose }: {helper: Helper;
           <Text style={styles.bio}>{helper.bio}</Text>
           <Text style={styles.sectionTitle}>I can help with</Text>
           <View style={styles.servicesCard}>
-            {helper.services.map((name, index) => {
-              const service = services.find(s => s.name === name);
+            {helper.offerings.map((offering, index) => {
+              const isSelected = selectedOffering?.id === offering.id;
               return (
-                <View key={name} style={[styles.service, index < helper.services.length - 1 && styles.serviceDivider]}>
-                  <View style={styles.serviceIcon}>
-                    <ServiceIcon name={service?.icon ?? 'House'} size={20} />
+                <Pressable
+                  key={offering.id}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: isSelected }}
+                  accessibilityLabel={`${offering.serviceName}, ${formatKrw(offering.priceKrw)}`}
+                  onPress={() => {
+                    if (offering.id !== selectedOffering?.id) {
+                      void Haptics.selectionAsync();
+                      setSelectedOfferingId(offering.id);
+                    }
+                  }}
+                  style={[
+                    styles.service,
+                    isSelected && styles.serviceSelected,
+                    index < helper.offerings.length - 1 && styles.serviceDivider,
+                  ]}
+                >
+                  <View style={[styles.serviceIcon, isSelected && styles.serviceIconSelected]}>
+                    <ServiceIcon
+                      name={offering.serviceIcon}
+                      size={20}
+                      color={isSelected ? colors.white : colors.blue}
+                    />
                   </View>
                   <View style={{ flex: 1 }}>
-                    <Text style={styles.serviceName}>{name}</Text>
-                    <Text style={styles.serviceDescription}>{service?.description}</Text>
+                    <Text style={styles.serviceName}>{offering.serviceName}</Text>
+                    <Text style={styles.serviceDescription}>{offering.serviceDescription}</Text>
                   </View>
-                  <ArrowUpRight size={17} color="#A0ACC0" />
-                </View>
+                  <View style={styles.offeringRight}>
+                    <Text style={[styles.offeringPrice, isSelected && styles.offeringPriceSelected]}>
+                      {formatKrw(offering.priceKrw)}
+                    </Text>
+                    {isSelected ? (
+                      <View style={styles.checkBadge}>
+                        <Check size={12} color={colors.white} strokeWidth={2.5} />
+                      </View>
+                    ) : (
+                      <ArrowUpRight size={17} color="#A0ACC0" />
+                    )}
+                  </View>
+                </Pressable>
               );
             })}
           </View>
@@ -118,13 +175,38 @@ export default function Profile({ helper, sourceTag, onClose }: {helper: Helper;
       </View>
       <Animated.View style={[styles.bottom, { paddingBottom: Math.max(insets.bottom, 16), opacity: content }]}>
         <View style={styles.rate}>
-          <Text style={styles.rateValue}>{helper.rate}</Text>
-          <Text style={styles.rateUnit}>per hour</Text>
+          <Text style={styles.rateValue}>
+            {selectedOffering ? formatKrw(selectedOffering.priceKrw) : helper.rate}
+          </Text>
+          <Text style={styles.rateUnit}>
+            {selectedOffering && selectedOffering.durationMinutes !== 60
+              ? `${selectedOffering.durationMinutes} min`
+              : 'per hour'}
+          </Text>
         </View>
-        <Pressable accessibilityRole="button" accessibilityLabel="Contact helper" style={styles.contact}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Contact helper"
+          onPress={() => {
+            Alert.alert(
+              'Reserve a time first',
+              `Pick a time slot with ${helper.name} and add a note for anything you want to discuss.`,
+            );
+          }}
+          style={styles.contact}
+        >
           <MessageCircle size={20} color={colors.blue} />
         </Pressable>
-        <Pressable accessibilityRole="button" accessibilityLabel="Reserve a time" style={styles.reserve}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Reserve a time"
+          onPress={() => {
+            if (!selectedOffering) return;
+            void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+            onReserve(selectedOffering);
+          }}
+          style={styles.reserve}
+        >
           <Text style={styles.reserveText}>Reserve a time</Text>
           <ArrowUpRight size={17} color="white" />
         </Pressable>
@@ -152,10 +234,16 @@ const styles = StyleSheet.create({
   bio: { color: colors.muted, fontFamily: 'Manrope_400Regular', fontSize: 14, lineHeight: 22 },
   servicesCard: { backgroundColor: colors.white, borderRadius: 16, borderWidth: 1, borderColor: '#E8ECF2', overflow: 'hidden' },
   service: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 12 },
+  serviceSelected: { backgroundColor: '#F3F7FF' },
   serviceDivider: { borderBottomWidth: 1, borderBottomColor: '#EEF1F6' },
   serviceIcon: { width: 40, height: 40, borderRadius: 12, backgroundColor: colors.pale, alignItems: 'center', justifyContent: 'center' },
+  serviceIconSelected: { backgroundColor: colors.blue },
   serviceName: { color: colors.navy, fontFamily: 'Manrope_700Bold', fontSize: 14, lineHeight: 19 },
   serviceDescription: { color: colors.muted, fontFamily: 'Manrope_400Regular', fontSize: 12, lineHeight: 16, marginTop: 4 },
+  offeringRight: { alignItems: 'flex-end', gap: 4 },
+  offeringPrice: { color: colors.navy, fontFamily: 'Manrope_700Bold', fontSize: 12 },
+  offeringPriceSelected: { color: colors.blue },
+  checkBadge: { width: 20, height: 20, borderRadius: 10, backgroundColor: colors.blue, alignItems: 'center', justifyContent: 'center' },
   note: { marginTop: 20, borderRadius: 16, padding: 16, backgroundColor: '#EFEDE7' },
   noteTitle: { color: colors.navy, fontFamily: 'Manrope_700Bold', fontSize: 14, lineHeight: 19 },
   noteText: { color: colors.muted, fontFamily: 'Manrope_400Regular', fontSize: 13, lineHeight: 19, marginTop: 4 },

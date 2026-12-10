@@ -1,0 +1,1540 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AccessibilityInfo,
+  ActivityIndicator,
+  Image,
+  Keyboard,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import * as Haptics from 'expo-haptics';
+import { AlertCircle, ArrowLeft, CheckCircle2, Landmark, RefreshCw } from 'lucide-react-native';
+import { colors } from './data';
+import { BANK_TRANSFER_DETAILS } from './lib/bankTransfer';
+import {
+  createBooking,
+  fetchAvailableSlots,
+  type AvailabilitySlot,
+  type BookingRecord,
+  type HelperOffering,
+  type HelperProfile,
+  type MeetingMode,
+} from './lib/bookingApi';
+import {
+  formatBookingStatus,
+  formatKrw,
+  formatKstDateChip,
+  formatKstFullDate,
+  formatKstTimeRange,
+  formatKstTimeShort,
+  formatMeetingMode,
+  formatPaymentStatus,
+} from './lib/format';
+import { ServiceIcon } from './ui';
+
+export type BookingFlowProps = {
+  helper: HelperProfile;
+  offering: HelperOffering;
+  onBackToProfile: () => void;
+  onBookingCreated: (booking: BookingRecord) => void;
+  onViewBookings: () => void;
+  onDoneToServices: () => void;
+};
+
+type Step = 'slot' | 'confirm' | 'confirmed';
+
+type DateGroup = {
+  dateKey: string;
+  chip: ReturnType<typeof formatKstDateChip>;
+  slots: AvailabilitySlot[];
+};
+
+export default function BookingFlow({
+  helper,
+  offering,
+  onBackToProfile,
+  onBookingCreated,
+  onViewBookings,
+  onDoneToServices,
+}: BookingFlowProps) {
+  const insets = useSafeAreaInsets();
+  const mountedRef = useRef(true);
+
+  const [step, setStep] = useState<Step>('slot');
+  const [slots, setSlots] = useState<AvailabilitySlot[]>([]);
+  const [loadingSlots, setLoadingSlots] = useState(true);
+  const [slotsError, setSlotsError] = useState<string | null>(null);
+
+  const [selectedDateKey, setSelectedDateKey] = useState<string | null>(null);
+  const [selectedSlotId, setSelectedSlotId] = useState<string | null>(null);
+  const [meetingMode, setMeetingMode] = useState<MeetingMode>(
+    offering.meetingModes[0] ?? 'in_person',
+  );
+  const [meetingLocation, setMeetingLocation] = useState('');
+  const [seekerNotes, setSeekerNotes] = useState('');
+
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [confirmedBooking, setConfirmedBooking] = useState<BookingRecord | null>(null);
+
+  const availableModes = useMemo<MeetingMode[]>(
+    () => (offering.meetingModes.length > 0 ? offering.meetingModes : ['in_person']),
+    [offering.meetingModes],
+  );
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const loadSlots = useCallback(async () => {
+    setLoadingSlots(true);
+    setSlotsError(null);
+    try {
+      const loaded = await fetchAvailableSlots(helper.id);
+      if (!mountedRef.current) return;
+      setSlots(loaded);
+      setSelectedSlotId(null);
+      setSelectedDateKey(loaded[0]?.dateKey ?? null);
+    } catch (error) {
+      if (!mountedRef.current) return;
+      const message =
+        error instanceof Error ? error.message : 'Unable to load available times right now.';
+      setSlotsError(message);
+    } finally {
+      if (mountedRef.current) {
+        setLoadingSlots(false);
+      }
+    }
+  }, [helper.id]);
+
+  useEffect(() => {
+    void loadSlots();
+  }, [loadSlots]);
+
+  useEffect(() => {
+    const announcement =
+      step === 'slot'
+        ? `Choose a time with ${helper.name}`
+        : step === 'confirm'
+          ? 'Confirm booking and bank transfer details'
+          : 'Booking saved. Reservation requested.';
+    AccessibilityInfo.announceForAccessibility(announcement);
+  }, [helper.name, step]);
+
+  const dateGroups = useMemo<DateGroup[]>(() => {
+    const map = new Map<string, AvailabilitySlot[]>();
+    for (const slot of slots) {
+      const list = map.get(slot.dateKey);
+      if (list) {
+        list.push(slot);
+      } else {
+        map.set(slot.dateKey, [slot]);
+      }
+    }
+    return Array.from(map.entries()).map(([dateKey, groupSlots]) => ({
+      dateKey,
+      chip: formatKstDateChip(groupSlots[0].startsAt),
+      slots: groupSlots,
+    }));
+  }, [slots]);
+
+  const activeDateGroup = useMemo(
+    () => dateGroups.find((group) => group.dateKey === selectedDateKey) ?? dateGroups[0] ?? null,
+    [dateGroups, selectedDateKey],
+  );
+
+  const slotRows = useMemo<AvailabilitySlot[][]>(() => {
+    const activeSlots = activeDateGroup?.slots ?? [];
+    const rows: AvailabilitySlot[][] = [];
+    for (let i = 0; i < activeSlots.length; i += 2) {
+      rows.push(activeSlots.slice(i, i + 2));
+    }
+    return rows;
+  }, [activeDateGroup]);
+
+  const selectedSlot = useMemo(
+    () => slots.find((slot) => slot.id === selectedSlotId) ?? null,
+    [slots, selectedSlotId],
+  );
+
+  const helperFirstName = helper.name.split(' ')[0] || helper.name;
+
+  const handleSelectDate = (dateKey: string) => {
+    if (dateKey === selectedDateKey) return;
+    void Haptics.selectionAsync();
+    setSelectedDateKey(dateKey);
+    setSelectedSlotId(null);
+  };
+
+  const handleSelectSlot = (slotId: string) => {
+    if (slotId !== selectedSlotId) {
+      void Haptics.selectionAsync();
+    }
+    setSelectedSlotId(slotId);
+  };
+
+  const handleSelectMode = (mode: MeetingMode) => {
+    if (mode !== meetingMode) {
+      void Haptics.selectionAsync();
+      setMeetingMode(mode);
+    }
+  };
+
+  const handleContinue = () => {
+    if (!selectedSlot) return;
+    setSubmitError(null);
+    setStep('confirm');
+  };
+
+  const handleSubmitBooking = async () => {
+    if (!selectedSlot || submitting) return;
+    setSubmitting(true);
+    setSubmitError(null);
+    try {
+      const created = await createBooking({
+        helperId: helper.id,
+        serviceId: offering.serviceId,
+        helperServiceId: offering.id,
+        slotId: selectedSlot.id,
+        startsAt: selectedSlot.startsAt,
+        endsAt: selectedSlot.endsAt,
+        priceKrw: offering.priceKrw,
+        meetingMode,
+        meetingLocation: meetingMode === 'in_person' ? meetingLocation : undefined,
+        seekerNotes,
+      });
+      if (!mountedRef.current) return;
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      onBookingCreated(created);
+      setConfirmedBooking(created);
+      setStep('confirmed');
+    } catch (error) {
+      if (!mountedRef.current) return;
+      const message =
+        error instanceof Error ? error.message : 'Could not save your booking. Please try again.';
+      setSubmitError(message);
+    } finally {
+      if (mountedRef.current) {
+        setSubmitting(false);
+      }
+    }
+  };
+
+  const handlePickAnotherTime = () => {
+    setSubmitError(null);
+    setSelectedSlotId(null);
+    setStep('slot');
+    void loadSlots();
+  };
+
+  if (step === 'confirmed' && confirmedBooking) {
+    const bookingBadge = formatBookingStatus(confirmedBooking.status);
+    const paymentBadge = formatPaymentStatus(confirmedBooking.paymentStatus);
+
+    return (
+      <View style={styles.screen} accessibilityViewIsModal>
+        <ScrollView
+          style={styles.scroll}
+          contentContainerStyle={[
+            styles.confirmedContent,
+            {
+              paddingTop: insets.top + 24,
+              paddingBottom: Math.max(insets.bottom, 16) + 144,
+            },
+          ]}
+          showsVerticalScrollIndicator={false}
+        >
+          <View style={styles.heroBlock}>
+            <View style={styles.heroIconCircle}>
+              <CheckCircle2 size={32} color="#3C8768" strokeWidth={2} />
+            </View>
+            <Text style={styles.heroEyebrow}>BOOKING SAVED</Text>
+            <Text style={styles.heroTitle}>Reservation requested</Text>
+            <Text style={styles.heroSubtitle}>
+              Your booking is saved. Send the bank transfer below to complete payment.
+            </Text>
+          </View>
+
+          <View style={styles.card}>
+            <Text style={styles.refLabel}>Booking reference</Text>
+            <Text style={styles.refCode} selectable>
+              {confirmedBooking.referenceCode}
+            </Text>
+            <View style={styles.statusRow}>
+              <View style={[styles.statusPill, { backgroundColor: bookingBadge.bg }]}>
+                <View style={[styles.statusDot, { backgroundColor: bookingBadge.dot }]} />
+                <Text style={[styles.statusPillText, { color: bookingBadge.fg }]}>
+                  {bookingBadge.label}
+                </Text>
+              </View>
+              <View style={[styles.statusPill, { backgroundColor: paymentBadge.bg }]}>
+                <Text style={[styles.statusPillText, { color: paymentBadge.fg }]}>
+                  {paymentBadge.label}
+                </Text>
+              </View>
+            </View>
+          </View>
+
+          <View style={styles.card}>
+            <Text style={styles.cardHeading}>Booking summary</Text>
+            <View style={styles.detailRow}>
+              <Text style={styles.detailLabel}>Service</Text>
+              <Text style={styles.detailValue}>{confirmedBooking.service.name}</Text>
+            </View>
+            <View style={styles.detailRow}>
+              <Text style={styles.detailLabel}>Helper</Text>
+              <Text style={styles.detailValue}>
+                {helper.name} · {helper.area}
+              </Text>
+            </View>
+            <View style={styles.detailRow}>
+              <Text style={styles.detailLabel}>Date</Text>
+              <Text style={styles.detailValue}>
+                {formatKstFullDate(confirmedBooking.scheduledStart)}
+              </Text>
+            </View>
+            <View style={styles.detailRow}>
+              <Text style={styles.detailLabel}>Time</Text>
+              <Text style={styles.detailValue}>
+                {formatKstTimeRange(confirmedBooking.scheduledStart, confirmedBooking.scheduledEnd)}
+              </Text>
+            </View>
+            <View style={styles.detailRow}>
+              <Text style={styles.detailLabel}>Meeting mode</Text>
+              <Text style={styles.detailValue}>
+                {formatMeetingMode(confirmedBooking.meetingMode)}
+              </Text>
+            </View>
+            {confirmedBooking.meetingLocation ? (
+              <View style={styles.detailRow}>
+                <Text style={styles.detailLabel}>Meeting spot</Text>
+                <Text style={styles.detailValue}>{confirmedBooking.meetingLocation}</Text>
+              </View>
+            ) : null}
+            <View style={[styles.detailRow, styles.detailRowLast]}>
+              <Text style={styles.detailLabel}>Amount</Text>
+              <Text style={styles.detailValueStrong}>
+                {formatKrw(confirmedBooking.quotedPriceKrw)}
+              </Text>
+            </View>
+          </View>
+
+          <View style={styles.card}>
+            <View style={styles.bankHeaderRow}>
+              <View style={styles.bankIconWrap}>
+                <Landmark size={18} color={colors.blue} strokeWidth={1.8} />
+              </View>
+              <Text style={styles.cardHeadingInline}>Bank transfer instructions</Text>
+            </View>
+            <View style={styles.detailRow}>
+              <Text style={styles.detailLabel}>Bank</Text>
+              <Text style={styles.detailValue}>{BANK_TRANSFER_DETAILS.bankName}</Text>
+            </View>
+            <View style={styles.detailRow}>
+              <Text style={styles.detailLabel}>Account number</Text>
+              <Text style={styles.detailValue} selectable>
+                {BANK_TRANSFER_DETAILS.accountNumber}
+              </Text>
+            </View>
+            <View style={styles.detailRow}>
+              <Text style={styles.detailLabel}>Account holder</Text>
+              <Text style={styles.detailValue}>{BANK_TRANSFER_DETAILS.accountHolder}</Text>
+            </View>
+            <View style={[styles.detailRow, styles.detailRowLast]}>
+              <Text style={styles.detailLabel}>Amount</Text>
+              <Text style={styles.detailValueStrong}>
+                {formatKrw(confirmedBooking.quotedPriceKrw)}
+              </Text>
+            </View>
+            <View style={styles.memoHighlight}>
+              <Text style={styles.memoLabel}>Transfer memo</Text>
+              <Text style={styles.memoCode} selectable>
+                {confirmedBooking.referenceCode}
+              </Text>
+              <Text style={styles.memoHint}>
+                Enter this exact code as your bank transfer memo so we can match your payment.
+              </Text>
+            </View>
+          </View>
+        </ScrollView>
+
+        <View
+          style={[
+            styles.bottomStack,
+            { paddingBottom: Math.max(insets.bottom, 16) },
+          ]}
+        >
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="View My bookings"
+            onPress={onViewBookings}
+            style={({ pressed }) => [styles.primaryFullButton, pressed && styles.pressed]}
+          >
+            <Text style={styles.primaryButtonText}>View My bookings</Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Back to services"
+            onPress={onDoneToServices}
+            style={({ pressed }) => [styles.secondaryFullButton, pressed && styles.pressed]}
+          >
+            <Text style={styles.secondaryButtonText}>Back to services</Text>
+          </Pressable>
+        </View>
+      </View>
+    );
+  }
+
+  if (step === 'confirm' && selectedSlot) {
+    return (
+      <View style={styles.screen} accessibilityViewIsModal>
+        <View style={[styles.header, { paddingTop: insets.top + 8 }]}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Back to time selection"
+            onPress={() => {
+              setSubmitError(null);
+              setStep('slot');
+            }}
+            style={({ pressed }) => [styles.backButton, pressed && styles.pressed]}
+          >
+            <ArrowLeft size={20} color={colors.navy} />
+          </Pressable>
+          <Text style={styles.headerTitle} numberOfLines={1}>
+            Confirm booking
+          </Text>
+          <View style={styles.stepPill}>
+            <Text style={styles.stepPillText}>Step 2 of 2</Text>
+          </View>
+        </View>
+
+        <KeyboardAvoidingView
+          style={styles.flex}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        >
+          <ScrollView
+            style={styles.scroll}
+            contentContainerStyle={[
+              styles.content,
+              { paddingBottom: Math.max(insets.bottom, 16) + 104 },
+            ]}
+            keyboardDismissMode="on-drag"
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+          >
+            {submitError ? (
+              <View style={styles.errorBanner} accessibilityRole="alert">
+                <View style={styles.errorBannerTop}>
+                  <AlertCircle size={18} color="#B91C1C" strokeWidth={2} />
+                  <Text style={styles.errorBannerText}>{submitError}</Text>
+                </View>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Pick another time"
+                  onPress={handlePickAnotherTime}
+                  style={({ pressed }) => [styles.errorActionButton, pressed && styles.pressed]}
+                >
+                  <Text style={styles.errorActionText}>Pick another time</Text>
+                </Pressable>
+              </View>
+            ) : null}
+
+            <View style={styles.card}>
+              <View style={styles.confirmHelperRow}>
+                <Image
+                  source={helper.image}
+                  resizeMode="cover"
+                  style={[styles.helperThumb, { backgroundColor: helper.color }]}
+                />
+                <View style={styles.flex}>
+                  <Text style={styles.helperName}>{helper.name}</Text>
+                  <Text style={styles.helperMeta}>{helper.area}, Busan</Text>
+                </View>
+              </View>
+
+              <View style={styles.divider} />
+
+              <View style={styles.confirmServiceRow}>
+                <View style={styles.serviceIconWrap}>
+                  <ServiceIcon name={offering.serviceIcon} size={18} color={colors.blue} />
+                </View>
+                <View style={styles.flex}>
+                  <Text style={styles.serviceTitle}>{offering.serviceName}</Text>
+                  <Text style={styles.helperMeta}>{offering.durationMinutes} min session</Text>
+                </View>
+              </View>
+
+              <View style={styles.divider} />
+
+              <View style={styles.detailRow}>
+                <Text style={styles.detailLabel}>Date</Text>
+                <Text style={styles.detailValue}>
+                  {formatKstFullDate(selectedSlot.startsAt)}
+                </Text>
+              </View>
+              <View style={styles.detailRow}>
+                <Text style={styles.detailLabel}>Time</Text>
+                <Text style={styles.detailValue}>
+                  {formatKstTimeRange(selectedSlot.startsAt, selectedSlot.endsAt)}
+                </Text>
+              </View>
+              <View style={styles.detailRow}>
+                <Text style={styles.detailLabel}>Meeting mode</Text>
+                <Text style={styles.detailValue}>{formatMeetingMode(meetingMode)}</Text>
+              </View>
+              <View style={[styles.detailRow, styles.detailRowLast]}>
+                <Text style={styles.detailLabel}>Total</Text>
+                <Text style={styles.detailValueStrong}>{formatKrw(offering.priceKrw)}</Text>
+              </View>
+            </View>
+
+            <View style={styles.sectionBlock}>
+              <Text style={styles.sectionTitle}>Details</Text>
+              <View style={styles.card}>
+                {meetingMode === 'in_person' ? (
+                  <View style={styles.inputGroup}>
+                    <Text style={styles.inputLabel}>Meeting spot (optional)</Text>
+                    <TextInput
+                      value={meetingLocation}
+                      onChangeText={setMeetingLocation}
+                      placeholder={`e.g. Seomyeon Station or ${helper.area}`}
+                      placeholderTextColor="#94A3B8"
+                      accessibilityLabel="Meeting spot (optional)"
+                      returnKeyType="done"
+                      onSubmitEditing={Keyboard.dismiss}
+                      style={styles.textInput}
+                    />
+                  </View>
+                ) : null}
+
+                <View style={meetingMode === 'in_person' ? styles.inputGroupSpaced : undefined}>
+                  <Text style={styles.inputLabel}>
+                    Note for {helperFirstName} (optional)
+                  </Text>
+                  <TextInput
+                    value={seekerNotes}
+                    onChangeText={setSeekerNotes}
+                    placeholder="Share what you need help with"
+                    placeholderTextColor="#94A3B8"
+                    accessibilityLabel={`Note for ${helperFirstName} (optional)`}
+                    multiline
+                    numberOfLines={3}
+                    returnKeyType="done"
+                    submitBehavior="blurAndSubmit"
+                    textAlignVertical="top"
+                    style={[styles.textInput, styles.multilineInput]}
+                  />
+                </View>
+              </View>
+            </View>
+
+            <View style={styles.sectionBlock}>
+              <View style={styles.sectionHeadingRow}>
+                <Text style={styles.sectionTitle}>Payment</Text>
+                <View style={styles.pillMuted}>
+                  <Text style={styles.pillMutedText}>Bank transfer</Text>
+                </View>
+              </View>
+
+              <View style={styles.card}>
+                <View style={styles.paymentTopRow}>
+                  <Text style={styles.paymentTitle}>Pay by bank transfer</Text>
+                  <View style={styles.amberBadge}>
+                    <Text style={styles.amberBadgeText}>Status: Payment pending</Text>
+                  </View>
+                </View>
+
+                <View style={styles.detailRow}>
+                  <Text style={styles.detailLabel}>Bank</Text>
+                  <Text style={styles.detailValue}>{BANK_TRANSFER_DETAILS.bankName}</Text>
+                </View>
+                <View style={styles.detailRow}>
+                  <Text style={styles.detailLabel}>Account</Text>
+                  <Text style={styles.detailValue} selectable>
+                    {BANK_TRANSFER_DETAILS.accountNumber}
+                  </Text>
+                </View>
+                <View style={[styles.detailRow, styles.detailRowLast]}>
+                  <Text style={styles.detailLabel}>Holder</Text>
+                  <Text style={styles.detailValue}>{BANK_TRANSFER_DETAILS.accountHolder}</Text>
+                </View>
+
+                <View style={styles.warmNote}>
+                  <Text style={styles.warmNoteText}>
+                    Your unique KA-XXXXXX booking reference will be generated next to use as your
+                    transfer memo. Toss Payments is coming soon.
+                  </Text>
+                </View>
+              </View>
+            </View>
+          </ScrollView>
+
+          <View
+            style={[
+              styles.bottomBar,
+              { paddingBottom: Math.max(insets.bottom, 16) },
+            ]}
+          >
+            <View style={styles.bottomLeft}>
+              <Text style={styles.bottomPrice}>{formatKrw(offering.priceKrw)}</Text>
+              <Text style={styles.bottomSubtext} numberOfLines={1}>
+                Bank transfer · Pending
+              </Text>
+            </View>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={submitting ? 'Saving booking' : 'Confirm and reserve'}
+              accessibilityState={{ disabled: submitting, busy: submitting }}
+              disabled={submitting}
+              onPress={() => void handleSubmitBooking()}
+              style={({ pressed }) => [
+                styles.primaryButton,
+                submitting && styles.buttonDisabled,
+                pressed && !submitting && styles.pressed,
+              ]}
+            >
+              {submitting ? (
+                <>
+                  <ActivityIndicator size="small" color={colors.white} />
+                  <Text style={styles.primaryButtonText}>Saving...</Text>
+                </>
+              ) : (
+                <Text style={styles.primaryButtonText}>Confirm & reserve</Text>
+              )}
+            </Pressable>
+          </View>
+        </KeyboardAvoidingView>
+      </View>
+    );
+  }
+
+  return (
+    <View style={styles.screen} accessibilityViewIsModal>
+      <View style={[styles.header, { paddingTop: insets.top + 8 }]}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Back to profile"
+          onPress={onBackToProfile}
+          style={({ pressed }) => [styles.backButton, pressed && styles.pressed]}
+        >
+          <ArrowLeft size={20} color={colors.navy} />
+        </Pressable>
+        <Text style={styles.headerTitle} numberOfLines={1}>
+          Choose a time
+        </Text>
+        <View style={styles.stepPill}>
+          <Text style={styles.stepPillText}>Step 1 of 2</Text>
+        </View>
+      </View>
+
+      <ScrollView
+        style={styles.scroll}
+        contentContainerStyle={[
+          styles.content,
+          { paddingBottom: Math.max(insets.bottom, 16) + 104 },
+        ]}
+        showsVerticalScrollIndicator={false}
+      >
+        <View style={styles.summaryCard}>
+          <Image
+            source={helper.image}
+            resizeMode="cover"
+            style={[styles.summaryThumb, { backgroundColor: helper.color }]}
+          />
+          <View style={styles.summaryBody}>
+            <Text style={styles.summaryName} numberOfLines={1}>
+              {helper.name}
+            </Text>
+            <Text style={styles.summaryService} numberOfLines={1}>
+              {offering.serviceName}
+            </Text>
+            <Text style={styles.summaryMeta}>
+              {offering.durationMinutes} min · {formatKrw(offering.priceKrw)}
+            </Text>
+          </View>
+        </View>
+
+        {loadingSlots ? (
+          <View style={styles.stateCard}>
+            <ActivityIndicator size="small" color={colors.blue} />
+            <Text style={styles.stateTitle}>Loading available times...</Text>
+          </View>
+        ) : slotsError ? (
+          <View style={styles.stateCard}>
+            <AlertCircle size={22} color="#B91C1C" strokeWidth={1.8} />
+            <Text style={styles.stateTitle}>Couldn’t load times</Text>
+            <Text style={styles.stateCopy}>{slotsError}</Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Try again"
+              onPress={() => void loadSlots()}
+              style={({ pressed }) => [styles.retryButton, pressed && styles.pressed]}
+            >
+              <RefreshCw size={14} color={colors.blue} strokeWidth={2} />
+              <Text style={styles.retryButtonText}>Try again</Text>
+            </Pressable>
+          </View>
+        ) : dateGroups.length === 0 ? (
+          <View style={styles.stateCard}>
+            <Text style={styles.stateTitle}>No open times available</Text>
+            <Text style={styles.stateCopy}>
+              {helperFirstName} doesn’t have any open slots right now. Check back soon or browse
+              another helper.
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Try again"
+              onPress={() => void loadSlots()}
+              style={({ pressed }) => [styles.retryButton, pressed && styles.pressed]}
+            >
+              <RefreshCw size={14} color={colors.blue} strokeWidth={2} />
+              <Text style={styles.retryButtonText}>Refresh times</Text>
+            </Pressable>
+          </View>
+        ) : (
+          <>
+            <View style={styles.sectionBlock}>
+              <View style={styles.sectionHeadingRow}>
+                <Text style={styles.sectionTitle}>Select a date</Text>
+                <Text style={styles.captionText}>KST (Busan)</Text>
+              </View>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.dateRow}
+              >
+                {dateGroups.map((group) => {
+                  const active = activeDateGroup?.dateKey === group.dateKey;
+                  return (
+                    <Pressable
+                      key={group.dateKey}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: active }}
+                      accessibilityLabel={`Select ${group.chip.label}`}
+                      onPress={() => handleSelectDate(group.dateKey)}
+                      style={({ pressed }) => [
+                        styles.dateChip,
+                        active && styles.dateChipActive,
+                        pressed && styles.pressed,
+                      ]}
+                    >
+                      <Text style={[styles.dateWeekday, active && styles.dateTextActive]}>
+                        {group.chip.weekday}
+                      </Text>
+                      <Text style={[styles.dateDay, active && styles.dateTextActive]}>
+                        {group.chip.day}
+                      </Text>
+                      <Text style={[styles.dateMonth, active && styles.dateMonthActive]}>
+                        {group.chip.month}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+            </View>
+
+            <View style={styles.sectionBlock}>
+              <View style={styles.sectionHeadingRow}>
+                <Text style={styles.sectionTitle}>Available times</Text>
+                <Text style={styles.captionText}>
+                  {(activeDateGroup?.slots.length ?? 0)}{' '}
+                  {(activeDateGroup?.slots.length ?? 0) === 1 ? 'slot' : 'slots'}
+                </Text>
+              </View>
+              <View style={styles.slotGrid}>
+                {slotRows.map((row, rowIndex) => (
+                  <View key={rowIndex} style={styles.slotRow}>
+                    {row.map((slot) => {
+                      const active = selectedSlotId === slot.id;
+                      const rangeLabel = formatKstTimeShort(slot.startsAt, slot.endsAt);
+                      return (
+                        <Pressable
+                          key={slot.id}
+                          accessibilityRole="button"
+                          accessibilityState={{ selected: active }}
+                          accessibilityLabel={`${rangeLabel} KST`}
+                          onPress={() => handleSelectSlot(slot.id)}
+                          style={({ pressed }) => [
+                            styles.slotTile,
+                            active && styles.slotTileActive,
+                            pressed && styles.pressed,
+                          ]}
+                        >
+                          <Text style={[styles.slotTime, active && styles.slotTimeActive]}>
+                            {rangeLabel}
+                          </Text>
+                          <Text style={[styles.slotSub, active && styles.slotSubActive]}>KST</Text>
+                        </Pressable>
+                      );
+                    })}
+                    {row.length === 1 ? <View style={styles.slotSpacer} /> : null}
+                  </View>
+                ))}
+              </View>
+            </View>
+
+            <View style={styles.sectionBlock}>
+              <View style={styles.sectionHeadingRow}>
+                <Text style={styles.sectionTitle}>How to meet</Text>
+              </View>
+              <View style={styles.modeRow}>
+                {availableModes.map((mode) => {
+                  const active = meetingMode === mode;
+                  const label = formatMeetingMode(mode);
+                  return (
+                    <Pressable
+                      key={mode}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: active }}
+                      accessibilityLabel={`Meet ${label}`}
+                      onPress={() => handleSelectMode(mode)}
+                      style={({ pressed }) => [
+                        styles.modePill,
+                        active && styles.modePillActive,
+                        pressed && styles.pressed,
+                      ]}
+                    >
+                      <Text style={[styles.modePillText, active && styles.modePillTextActive]}>
+                        {label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+          </>
+        )}
+      </ScrollView>
+
+      <View
+        style={[
+          styles.bottomBar,
+          { paddingBottom: Math.max(insets.bottom, 16) },
+        ]}
+      >
+        <View style={styles.bottomLeft}>
+          <Text
+            style={selectedSlot ? styles.bottomPreview : styles.bottomPrompt}
+            numberOfLines={1}
+          >
+            {selectedSlot && activeDateGroup
+              ? `${activeDateGroup.chip.label} · ${formatKstTimeShort(
+                  selectedSlot.startsAt,
+                  selectedSlot.endsAt,
+                )}`
+              : 'Pick a time slot'}
+          </Text>
+          <Text style={styles.bottomPrice}>{formatKrw(offering.priceKrw)}</Text>
+        </View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Continue"
+          accessibilityState={{ disabled: !selectedSlot }}
+          disabled={!selectedSlot}
+          onPress={handleContinue}
+          style={({ pressed }) => [
+            styles.primaryButton,
+            !selectedSlot && styles.buttonDisabled,
+            pressed && selectedSlot && styles.pressed,
+          ]}
+        >
+          <Text style={styles.primaryButtonText}>Continue</Text>
+        </Pressable>
+      </View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: colors.cream,
+    zIndex: 30,
+  },
+  flex: {
+    flex: 1,
+  },
+  scroll: {
+    flex: 1,
+    backgroundColor: colors.cream,
+  },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    paddingHorizontal: 20,
+    paddingBottom: 12,
+    backgroundColor: colors.cream,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.line,
+  },
+  backButton: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: colors.white,
+    borderWidth: 1,
+    borderColor: '#E8ECF2',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  headerTitle: {
+    flex: 1,
+    color: colors.navy,
+    fontFamily: 'Manrope_800ExtraBold',
+    fontSize: 17,
+    lineHeight: 22,
+    letterSpacing: -0.3,
+  },
+  stepPill: {
+    backgroundColor: colors.pale,
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  stepPillText: {
+    color: colors.blue,
+    fontFamily: 'Manrope_700Bold',
+    fontSize: 11,
+  },
+  content: {
+    paddingHorizontal: 20,
+    paddingTop: 16,
+    gap: 20,
+  },
+  summaryCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: colors.white,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#E8ECF2',
+    padding: 12,
+  },
+  summaryThumb: {
+    width: 48,
+    height: 48,
+    borderRadius: 12,
+  },
+  summaryBody: {
+    flex: 1,
+    gap: 2,
+  },
+  summaryName: {
+    color: colors.navy,
+    fontFamily: 'Manrope_800ExtraBold',
+    fontSize: 15,
+    lineHeight: 20,
+  },
+  summaryService: {
+    color: colors.blue,
+    fontFamily: 'Manrope_600SemiBold',
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  summaryMeta: {
+    color: colors.muted,
+    fontFamily: 'Manrope_500Medium',
+    fontSize: 12,
+    lineHeight: 16,
+  },
+  stateCard: {
+    backgroundColor: colors.white,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#E8ECF2',
+    padding: 24,
+    alignItems: 'center',
+    gap: 8,
+  },
+  stateTitle: {
+    color: colors.navy,
+    fontFamily: 'Manrope_700Bold',
+    fontSize: 15,
+    textAlign: 'center',
+  },
+  stateCopy: {
+    color: colors.muted,
+    fontFamily: 'Manrope_400Regular',
+    fontSize: 13,
+    lineHeight: 19,
+    textAlign: 'center',
+  },
+  retryButton: {
+    marginTop: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: 12,
+    backgroundColor: colors.pale,
+  },
+  retryButtonText: {
+    color: colors.blue,
+    fontFamily: 'Manrope_700Bold',
+    fontSize: 13,
+  },
+  sectionBlock: {
+    gap: 12,
+  },
+  sectionHeadingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  sectionTitle: {
+    color: colors.navy,
+    fontFamily: 'Manrope_700Bold',
+    fontSize: 15,
+    letterSpacing: -0.2,
+  },
+  captionText: {
+    color: colors.muted,
+    fontFamily: 'Manrope_600SemiBold',
+    fontSize: 12,
+  },
+  dateRow: {
+    gap: 10,
+    paddingRight: 4,
+  },
+  dateChip: {
+    minWidth: 74,
+    borderRadius: 16,
+    backgroundColor: colors.white,
+    borderWidth: 1,
+    borderColor: '#E8ECF2',
+    paddingVertical: 12,
+    paddingHorizontal: 12,
+    alignItems: 'center',
+    gap: 2,
+  },
+  dateChipActive: {
+    backgroundColor: colors.blue,
+    borderColor: colors.blue,
+  },
+  dateWeekday: {
+    color: colors.muted,
+    fontFamily: 'Manrope_600SemiBold',
+    fontSize: 11,
+  },
+  dateDay: {
+    color: colors.navy,
+    fontFamily: 'Manrope_800ExtraBold',
+    fontSize: 20,
+    lineHeight: 24,
+  },
+  dateMonth: {
+    color: colors.muted,
+    fontFamily: 'Manrope_500Medium',
+    fontSize: 11,
+  },
+  dateTextActive: {
+    color: colors.white,
+  },
+  dateMonthActive: {
+    color: 'rgba(255,255,255,0.85)',
+  },
+  slotGrid: {
+    gap: 12,
+  },
+  slotRow: {
+    flexDirection: 'row',
+    gap: 12,
+  },
+  slotTile: {
+    flex: 1,
+    minHeight: 64,
+    borderRadius: 16,
+    backgroundColor: colors.white,
+    borderWidth: 1,
+    borderColor: '#E8ECF2',
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    justifyContent: 'center',
+    gap: 2,
+  },
+  slotTileActive: {
+    backgroundColor: colors.blue,
+    borderColor: colors.blue,
+  },
+  slotSpacer: {
+    flex: 1,
+  },
+  slotTime: {
+    color: colors.navy,
+    fontFamily: 'Manrope_700Bold',
+    fontSize: 14,
+    lineHeight: 19,
+  },
+  slotTimeActive: {
+    color: colors.white,
+  },
+  slotSub: {
+    color: colors.muted,
+    fontFamily: 'Manrope_500Medium',
+    fontSize: 11,
+  },
+  slotSubActive: {
+    color: 'rgba(255,255,255,0.8)',
+  },
+  modeRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+  },
+  modePill: {
+    borderRadius: 999,
+    backgroundColor: colors.white,
+    borderWidth: 1,
+    borderColor: '#E8ECF2',
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+  },
+  modePillActive: {
+    backgroundColor: colors.blue,
+    borderColor: colors.blue,
+  },
+  modePillText: {
+    color: colors.navy,
+    fontFamily: 'Manrope_700Bold',
+    fontSize: 13,
+  },
+  modePillTextActive: {
+    color: colors.white,
+  },
+  card: {
+    backgroundColor: colors.white,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#E8ECF2',
+    padding: 16,
+  },
+  cardHeading: {
+    color: colors.navy,
+    fontFamily: 'Manrope_700Bold',
+    fontSize: 14,
+    marginBottom: 8,
+  },
+  cardHeadingInline: {
+    color: colors.navy,
+    fontFamily: 'Manrope_700Bold',
+    fontSize: 14,
+  },
+  confirmHelperRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  helperThumb: {
+    width: 44,
+    height: 44,
+    borderRadius: 12,
+  },
+  helperName: {
+    color: colors.navy,
+    fontFamily: 'Manrope_800ExtraBold',
+    fontSize: 15,
+    lineHeight: 20,
+  },
+  helperMeta: {
+    color: colors.muted,
+    fontFamily: 'Manrope_500Medium',
+    fontSize: 12,
+    lineHeight: 17,
+    marginTop: 2,
+  },
+  confirmServiceRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  serviceIconWrap: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    backgroundColor: colors.pale,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  serviceTitle: {
+    color: colors.navy,
+    fontFamily: 'Manrope_700Bold',
+    fontSize: 14,
+    lineHeight: 19,
+  },
+  divider: {
+    height: 1,
+    backgroundColor: '#EEF1F6',
+    marginVertical: 12,
+  },
+  detailRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: 12,
+    paddingVertical: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: '#EEF1F6',
+  },
+  detailRowLast: {
+    borderBottomWidth: 0,
+    paddingBottom: 0,
+  },
+  detailLabel: {
+    color: colors.muted,
+    fontFamily: 'Manrope_500Medium',
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  detailValue: {
+    flex: 1,
+    textAlign: 'right',
+    color: colors.navy,
+    fontFamily: 'Manrope_600SemiBold',
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  detailValueStrong: {
+    flex: 1,
+    textAlign: 'right',
+    color: colors.navy,
+    fontFamily: 'Manrope_800ExtraBold',
+    fontSize: 15,
+    lineHeight: 20,
+  },
+  inputGroup: {
+    gap: 6,
+  },
+  inputGroupSpaced: {
+    gap: 6,
+    marginTop: 14,
+  },
+  inputLabel: {
+    color: colors.navy,
+    fontFamily: 'Manrope_600SemiBold',
+    fontSize: 13,
+  },
+  textInput: {
+    backgroundColor: colors.cream,
+    borderWidth: 1,
+    borderColor: '#E8ECF2',
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    color: colors.navy,
+    fontFamily: 'Manrope_500Medium',
+    fontSize: 14,
+  },
+  multilineInput: {
+    minHeight: 84,
+    paddingTop: 10,
+  },
+  pillMuted: {
+    backgroundColor: colors.white,
+    borderWidth: 1,
+    borderColor: '#E8ECF2',
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
+  pillMutedText: {
+    color: colors.muted,
+    fontFamily: 'Manrope_600SemiBold',
+    fontSize: 11,
+  },
+  paymentTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginBottom: 8,
+  },
+  paymentTitle: {
+    color: colors.navy,
+    fontFamily: 'Manrope_700Bold',
+    fontSize: 14,
+  },
+  amberBadge: {
+    backgroundColor: '#FEF3C7',
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
+  amberBadgeText: {
+    color: '#92400E',
+    fontFamily: 'Manrope_700Bold',
+    fontSize: 11,
+  },
+  warmNote: {
+    marginTop: 12,
+    borderRadius: 12,
+    padding: 12,
+    backgroundColor: '#EFEDE7',
+  },
+  warmNoteText: {
+    color: colors.muted,
+    fontFamily: 'Manrope_400Regular',
+    fontSize: 12,
+    lineHeight: 18,
+  },
+  errorBanner: {
+    backgroundColor: '#FEF2F2',
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#FECACA',
+    padding: 14,
+    gap: 10,
+  },
+  errorBannerTop: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+  },
+  errorBannerText: {
+    flex: 1,
+    color: '#991B1B',
+    fontFamily: 'Manrope_600SemiBold',
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  errorActionButton: {
+    alignSelf: 'flex-start',
+    backgroundColor: colors.white,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#FECACA',
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  errorActionText: {
+    color: '#991B1B',
+    fontFamily: 'Manrope_700Bold',
+    fontSize: 12,
+  },
+  confirmedContent: {
+    paddingHorizontal: 20,
+    gap: 16,
+  },
+  heroBlock: {
+    alignItems: 'center',
+    paddingBottom: 8,
+  },
+  heroIconCircle: {
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    backgroundColor: '#E9F4EF',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 14,
+  },
+  heroEyebrow: {
+    color: '#3C8768',
+    fontFamily: 'Manrope_800ExtraBold',
+    fontSize: 11,
+    letterSpacing: 1.2,
+  },
+  heroTitle: {
+    color: colors.navy,
+    fontFamily: 'Manrope_800ExtraBold',
+    fontSize: 26,
+    lineHeight: 32,
+    letterSpacing: -0.6,
+    marginTop: 4,
+    textAlign: 'center',
+  },
+  heroSubtitle: {
+    color: colors.muted,
+    fontFamily: 'Manrope_500Medium',
+    fontSize: 14,
+    lineHeight: 20,
+    textAlign: 'center',
+    marginTop: 6,
+  },
+  refLabel: {
+    color: colors.muted,
+    fontFamily: 'Manrope_600SemiBold',
+    fontSize: 12,
+  },
+  refCode: {
+    color: colors.navy,
+    fontFamily: 'Manrope_800ExtraBold',
+    fontSize: 26,
+    lineHeight: 32,
+    letterSpacing: 0.8,
+    marginTop: 4,
+  },
+  statusRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginTop: 12,
+  },
+  statusPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+  },
+  statusDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+  },
+  statusPillText: {
+    fontFamily: 'Manrope_700Bold',
+    fontSize: 12,
+  },
+  bankHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginBottom: 8,
+  },
+  bankIconWrap: {
+    width: 32,
+    height: 32,
+    borderRadius: 10,
+    backgroundColor: colors.pale,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  memoHighlight: {
+    marginTop: 12,
+    borderRadius: 12,
+    backgroundColor: colors.pale,
+    padding: 12,
+    gap: 4,
+  },
+  memoLabel: {
+    color: colors.blue,
+    fontFamily: 'Manrope_700Bold',
+    fontSize: 11,
+    letterSpacing: 0.5,
+    textTransform: 'uppercase',
+  },
+  memoCode: {
+    color: colors.navy,
+    fontFamily: 'Manrope_800ExtraBold',
+    fontSize: 18,
+    letterSpacing: 0.6,
+  },
+  memoHint: {
+    color: colors.muted,
+    fontFamily: 'Manrope_400Regular',
+    fontSize: 12,
+    lineHeight: 17,
+  },
+  bottomBar: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: '#F7F6F2FA',
+    borderTopWidth: 1,
+    borderTopColor: colors.line,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    paddingTop: 12,
+    paddingHorizontal: 20,
+  },
+  bottomLeft: {
+    flex: 1,
+    gap: 2,
+  },
+  bottomPrompt: {
+    color: colors.muted,
+    fontFamily: 'Manrope_500Medium',
+    fontSize: 12,
+  },
+  bottomPreview: {
+    color: colors.blue,
+    fontFamily: 'Manrope_600SemiBold',
+    fontSize: 12,
+  },
+  bottomPrice: {
+    color: colors.navy,
+    fontFamily: 'Manrope_800ExtraBold',
+    fontSize: 18,
+    lineHeight: 22,
+  },
+  bottomSubtext: {
+    color: colors.muted,
+    fontFamily: 'Manrope_500Medium',
+    fontSize: 11,
+  },
+  primaryButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    height: 48,
+    paddingHorizontal: 20,
+    borderRadius: 16,
+    backgroundColor: colors.blue,
+  },
+  primaryButtonText: {
+    color: colors.white,
+    fontFamily: 'Manrope_700Bold',
+    fontSize: 14,
+  },
+  buttonDisabled: {
+    opacity: 0.45,
+  },
+  bottomStack: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: '#F7F6F2FA',
+    borderTopWidth: 1,
+    borderTopColor: colors.line,
+    paddingTop: 12,
+    paddingHorizontal: 20,
+    gap: 8,
+  },
+  primaryFullButton: {
+    height: 48,
+    borderRadius: 16,
+    backgroundColor: colors.blue,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  secondaryFullButton: {
+    height: 44,
+    borderRadius: 16,
+    backgroundColor: colors.white,
+    borderWidth: 1,
+    borderColor: '#E8ECF2',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  secondaryButtonText: {
+    color: colors.navy,
+    fontFamily: 'Manrope_700Bold',
+    fontSize: 14,
+  },
+  pressed: {
+    opacity: 0.88,
+    transform: [{ scale: 0.985 }],
+  },
+});
