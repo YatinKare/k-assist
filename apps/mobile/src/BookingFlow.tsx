@@ -18,12 +18,18 @@ import * as Haptics from 'expo-haptics';
 import {
   AlertCircle,
   ArrowLeft,
+  CalendarDays,
+  Check,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Clock,
   Landmark,
+  MapPin,
+  MessageCircle,
+  Plus,
   RefreshCw,
+  Video,
 } from 'lucide-react-native';
 import { Calendar } from 'react-native-calendars';
 import type { MarkedDates, Theme } from 'react-native-calendars/src/types';
@@ -41,7 +47,6 @@ import {
 import {
   formatApproxHomeCurrency,
   formatKrw,
-  formatKrwWithHome,
   formatKstDateChip,
   formatKstFullDate,
   formatKstTimeRange,
@@ -49,7 +54,6 @@ import {
   formatMeetingMode,
 } from './lib/format';
 import { useCurrency } from './lib/currency';
-import { ServiceIcon } from './ui';
 
 export type BookingFlowProps = {
   helper: HelperProfile;
@@ -67,6 +71,15 @@ type DateGroup = {
   chip: ReturnType<typeof formatKstDateChip>;
   slots: AvailabilitySlot[];
 };
+
+const starterMessages = [
+  'First time in Busan',
+  "I'll bring my documents",
+  'Happy to meet 5 min early',
+  'Need counter translation',
+];
+
+const meetingModeIcons = { in_person: MapPin, video: Video, chat: MessageCircle };
 
 const calendarTheme: Theme = {
   backgroundColor: colors.white,
@@ -87,6 +100,89 @@ const calendarTheme: Theme = {
   dotColor: colors.blue,
   selectedDotColor: colors.white,
 };
+
+function ListingContext({
+  helper,
+  offering,
+  approxPrice,
+  schedule,
+}: {
+  helper: HelperProfile;
+  offering: HelperOffering;
+  approxPrice: string | null;
+  schedule?: { date: string; time: string; mode: MeetingMode };
+}) {
+  const ModeIcon = schedule ? meetingModeIcons[schedule.mode] : null;
+
+  return (
+    <View style={styles.pinnedContext}>
+      <View style={styles.summaryCard}>
+        <View style={styles.summaryRow}>
+          <Image
+            source={helper.image}
+            resizeMode="cover"
+            style={[styles.summaryThumb, { backgroundColor: helper.color }]}
+          />
+          <View style={styles.summaryBody}>
+            <Text style={styles.summaryService}>{offering.serviceName}</Text>
+            <Text style={styles.summaryMeta}>{helper.name} · {offering.durationMinutes} min</Text>
+            <View style={styles.areaLabel}>
+              <MapPin size={11} color={colors.blue} strokeWidth={2} />
+              <Text style={styles.areaText}>{helper.area}, Busan</Text>
+            </View>
+          </View>
+          <View style={styles.summaryPrice}>
+            <Text style={styles.summaryAmount}>{formatKrw(offering.priceKrw)}</Text>
+            {approxPrice ? <Text style={styles.detailApprox}>{approxPrice}</Text> : null}
+          </View>
+        </View>
+        {schedule && ModeIcon ? (
+          <View style={styles.scheduleRow}>
+            <View style={styles.scheduleChip}>
+              <CalendarDays size={13} color={colors.blue} />
+              <Text style={styles.scheduleText}>{schedule.date}</Text>
+            </View>
+            <View style={styles.scheduleChip}>
+              <Clock size={13} color={colors.blue} />
+              <Text style={styles.scheduleText}>{schedule.time}</Text>
+            </View>
+            <View style={styles.scheduleChip}>
+              <ModeIcon size={13} color={colors.blue} />
+              <Text style={styles.scheduleText}>{formatMeetingMode(schedule.mode)}</Text>
+            </View>
+          </View>
+        ) : null}
+      </View>
+    </View>
+  );
+}
+
+function SuggestionChip({
+  label,
+  selected,
+  onPress,
+}: {
+  label: string;
+  selected: boolean;
+  onPress: () => void;
+}) {
+  const Icon = selected ? Check : Plus;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ selected }}
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.suggestionChip,
+        selected && styles.suggestionChipSelected,
+        pressed && styles.pressed,
+      ]}
+    >
+      <Icon size={13} color={selected ? colors.white : colors.blue} />
+      <Text style={[styles.suggestionText, selected && styles.suggestionTextSelected]}>{label}</Text>
+    </Pressable>
+  );
+}
 
 export default function BookingFlow({
   helper,
@@ -233,7 +329,7 @@ export default function BookingFlow({
     [slots, selectedSlotId],
   );
 
-  const helperFirstName = helper.name.split(' ')[0] || helper.name;
+  const helperFirstName = helper.name.trim().split(/\s+/)[0] || helper.name;
   const approxOfferingPrice = formatApproxHomeCurrency(offering.priceKrw, currency);
 
   const handleSelectDate = (dateKey: string) => {
@@ -265,6 +361,22 @@ export default function BookingFlow({
     setSubmitError(null);
     setMeetingLocationError(null);
     setStep('confirm');
+  };
+
+  const handleSelectMeetingLocation = (spot: string) => {
+    void Haptics.selectionAsync();
+    setMeetingLocation(spot);
+    setMeetingLocationError(null);
+  };
+
+  const handleToggleStarter = (message: string) => {
+    void Haptics.selectionAsync();
+    setSeekerNotes(current => {
+      const lines = current.split('\n');
+      const otherLines = lines.filter(line => line.trim().toLowerCase() !== message.toLowerCase());
+      if (otherLines.length !== lines.length) return otherLines.join('\n').trimEnd();
+      return current.trim() ? `${current.trimEnd()}\n${message}` : message;
+    });
   };
 
   const handleSubmitBooking = async () => {
@@ -476,6 +588,24 @@ export default function BookingFlow({
   }
 
   if (step === 'confirm' && selectedSlot) {
+    const date = formatKstFullDate(selectedSlot.startsAt);
+    const time = formatKstTimeRange(selectedSlot.startsAt, selectedSlot.endsAt);
+    const location = meetingLocation.trim();
+    const modeLabel = formatMeetingMode(meetingMode).toLowerCase();
+    const meeting = meetingMode === 'in_person'
+      ? (location ? `in person at ${location}` : 'in person')
+      : `by ${modeLabel}`;
+    const proposalMessage =
+      `Hi ${helperFirstName} — I'd like to book ${offering.serviceName} on ${date} (${time}), ${meeting}.`;
+    const area = helper.area.trim();
+    const suggestedSpots = [...new Set([
+      'Seomyeon Station',
+      'Haeundae Station',
+      ...(area ? [`Cafe near ${area}`] : []),
+      'Gwangan Station',
+    ])];
+    const noteLines = seekerNotes.split('\n').map(line => line.trim().toLowerCase());
+
     return (
       <View style={styles.screen} accessibilityViewIsModal>
         <View style={[styles.header, { paddingTop: insets.top + 8 }]}>
@@ -499,16 +629,20 @@ export default function BookingFlow({
           </View>
         </View>
 
+        <ListingContext
+          helper={helper}
+          offering={offering}
+          approxPrice={approxOfferingPrice}
+          schedule={{ date, time, mode: meetingMode }}
+        />
+
         <KeyboardAvoidingView
           style={styles.flex}
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         >
           <ScrollView
             style={styles.scroll}
-            contentContainerStyle={[
-              styles.content,
-              { paddingBottom: Math.max(insets.bottom, 16) + 104 },
-            ]}
+            contentContainerStyle={[styles.content, styles.confirmContent]}
             keyboardDismissMode="on-drag"
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
@@ -530,176 +664,120 @@ export default function BookingFlow({
               </View>
             ) : null}
 
-            <View style={styles.card}>
-              <View style={styles.confirmHelperRow}>
-                <Image
-                  source={helper.image}
-                  resizeMode="cover"
-                  style={[styles.helperThumb, { backgroundColor: helper.color }]}
-                />
-                <View style={styles.flex}>
-                  <Text style={styles.helperName}>{helper.name}</Text>
-                  <Text style={styles.helperMeta}>{helper.area}, Busan</Text>
-                </View>
-              </View>
-
-              <View style={styles.divider} />
-
-              <View style={styles.confirmServiceRow}>
-                <View style={styles.serviceIconWrap}>
-                  <ServiceIcon name={offering.serviceIcon} size={18} color={colors.blue} />
-                </View>
-                <View style={styles.flex}>
-                  <Text style={styles.serviceTitle}>{offering.serviceName}</Text>
-                  <Text style={styles.helperMeta}>{offering.durationMinutes} min session</Text>
-                </View>
-              </View>
-
-              <View style={styles.divider} />
-
-              <View style={styles.detailRow}>
-                <Text style={styles.detailLabel}>Date</Text>
-                <Text style={styles.detailValue}>
-                  {formatKstFullDate(selectedSlot.startsAt)}
-                </Text>
-              </View>
-              <View style={styles.detailRow}>
-                <Text style={styles.detailLabel}>Time</Text>
-                <Text style={styles.detailValue}>
-                  {formatKstTimeRange(selectedSlot.startsAt, selectedSlot.endsAt)}
-                </Text>
-              </View>
-              <View style={styles.detailRow}>
-                <Text style={styles.detailLabel}>Meeting mode</Text>
-                <Text style={styles.detailValue}>{formatMeetingMode(meetingMode)}</Text>
-              </View>
-              <View style={[styles.detailRow, styles.detailRowLast]}>
-                <Text style={styles.detailLabel}>Total</Text>
-                <View style={styles.priceStackRight}>
-                  <Text style={styles.detailValueStrong}>{formatKrw(offering.priceKrw)}</Text>
-                  {approxOfferingPrice ? (
-                    <Text style={styles.detailApprox}>{approxOfferingPrice}</Text>
-                  ) : null}
-                </View>
-              </View>
-            </View>
-
-            <View style={styles.sectionBlock}>
-              <Text style={styles.sectionTitle}>Details</Text>
-              <View style={styles.card}>
-                {meetingMode === 'in_person' ? (
-                  <View style={styles.inputGroup}>
-                    <View style={styles.inputHeaderRow}>
-                      <Text style={styles.inputLabel}>Meeting spot</Text>
-                      <View style={styles.requiredBadge}>
-                        <Text style={styles.requiredBadgeText}>Required</Text>
-                      </View>
-                    </View>
-                    <TextInput
-                      ref={meetingLocationInputRef}
-                      testID="booking-meeting-spot-input"
-                      value={meetingLocation}
-                      onChangeText={(text) => {
-                        setMeetingLocation(text);
-                        if (meetingLocationError && text.trim()) {
-                          setMeetingLocationError(null);
-                        }
-                      }}
-                      placeholder={`e.g. Seomyeon Station or ${helper.area}`}
-                      placeholderTextColor="#94A3B8"
-                      accessibilityLabel="Meeting spot"
-                      returnKeyType="done"
-                      onSubmitEditing={Keyboard.dismiss}
-                      style={[
-                        styles.textInput,
-                        meetingLocationError ? styles.textInputError : null,
-                      ]}
-                    />
-                    {meetingLocationError ? (
-                      <Text style={styles.inputErrorText} accessibilityRole="alert">
-                        {meetingLocationError}
-                      </Text>
-                    ) : null}
-                  </View>
-                ) : (
-                  <View style={styles.modeContextNote}>
-                    <Text style={styles.modeContextNoteText}>
-                      {meetingMode === 'video'
-                        ? `Video call link will be shared by ${helperFirstName} before your session.`
-                        : `${helperFirstName} will message you in chat before your session.`}
-                    </Text>
-                  </View>
-                )}
-
-                <View style={styles.divider} />
-
+            <View style={[styles.card, styles.fieldCard]}>
+              {meetingMode === 'in_person' ? (
                 <View style={styles.inputGroup}>
                   <View style={styles.inputHeaderRow}>
-                    <Text style={styles.inputLabel}>Note for {helperFirstName}</Text>
-                    <Text style={styles.optionalTag}>Optional</Text>
+                    <Text style={styles.inputLabel}>Meeting spot</Text>
+                    <View style={styles.requiredBadge}>
+                      <Text style={styles.requiredBadgeText}>Required</Text>
+                    </View>
+                  </View>
+                  <View style={styles.suggestionRow}>
+                    {suggestedSpots.map(spot => (
+                      <SuggestionChip
+                        key={spot}
+                        label={spot}
+                        selected={location.toLowerCase() === spot.toLowerCase()}
+                        onPress={() => handleSelectMeetingLocation(spot)}
+                      />
+                    ))}
                   </View>
                   <TextInput
-                    testID="booking-note-input"
-                    value={seekerNotes}
-                    onChangeText={setSeekerNotes}
-                    placeholder="Share what you need help with"
+                    ref={meetingLocationInputRef}
+                    testID="booking-meeting-spot-input"
+                    value={meetingLocation}
+                    onChangeText={(text) => {
+                      setMeetingLocation(text);
+                      if (meetingLocationError && text.trim()) {
+                        setMeetingLocationError(null);
+                      }
+                    }}
+                    placeholder={`e.g. Seomyeon Station or ${helper.area}`}
                     placeholderTextColor="#94A3B8"
-                    accessibilityLabel={`Note for ${helperFirstName} (optional)`}
-                    multiline
-                    numberOfLines={3}
+                    accessibilityLabel="Meeting spot"
                     returnKeyType="done"
-                    submitBehavior="blurAndSubmit"
-                    textAlignVertical="top"
-                    style={[styles.textInput, styles.multilineInput]}
+                    onSubmitEditing={Keyboard.dismiss}
+                    style={[
+                      styles.textInput,
+                      meetingLocationError ? styles.textInputError : null,
+                    ]}
                   />
+                  {meetingLocationError ? (
+                    <Text style={styles.inputErrorText} accessibilityRole="alert">
+                      {meetingLocationError}
+                    </Text>
+                  ) : null}
                 </View>
+              ) : null}
+
+              <View style={styles.inputGroup}>
+                <View style={styles.inputHeaderRow}>
+                  <Text style={styles.inputLabel}>Note for {helperFirstName}</Text>
+                  <Text style={styles.optionalTag}>Optional</Text>
+                </View>
+                <View style={styles.suggestionRow}>
+                  {starterMessages.map(message => (
+                    <SuggestionChip
+                      key={message}
+                      label={message}
+                      selected={noteLines.includes(message.toLowerCase())}
+                      onPress={() => handleToggleStarter(message)}
+                    />
+                  ))}
+                </View>
+                <TextInput
+                  testID="booking-note-input"
+                  value={seekerNotes}
+                  onChangeText={setSeekerNotes}
+                  placeholder="Share what you need help with"
+                  placeholderTextColor="#94A3B8"
+                  accessibilityLabel={`Note for ${helperFirstName} (optional)`}
+                  multiline
+                  numberOfLines={3}
+                  returnKeyType="done"
+                  submitBehavior="blurAndSubmit"
+                  textAlignVertical="top"
+                  style={[styles.textInput, styles.multilineInput]}
+                />
               </View>
             </View>
 
-            <View style={styles.sectionBlock}>
-              <View style={styles.sectionHeadingRow}>
-                <Text style={styles.sectionTitle}>Payment</Text>
-                <View style={styles.pillMuted}>
-                  <Text style={styles.pillMutedText}>Bank transfer</Text>
-                </View>
+            <View style={styles.proposalCard} testID="booking-proposal-preview">
+              <View style={styles.proposalHeader}>
+                <MessageCircle size={17} color={colors.blue} />
+                <Text style={styles.cardHeadingInline}>Message to {helperFirstName}</Text>
               </View>
-
-              <View style={styles.card}>
-                <View style={styles.paymentTopRow}>
-                  <Text style={styles.paymentTitle}>Pay by bank transfer</Text>
-                  <View style={styles.amberBadge}>
-                    <Text style={styles.amberBadgeText}>Status: Payment pending</Text>
-                  </View>
-                </View>
-
-                <View style={styles.detailRow}>
-                  <Text style={styles.detailLabel}>Bank</Text>
-                  <Text style={styles.detailValue}>{BANK_TRANSFER_DETAILS.bankName}</Text>
-                </View>
-                <View style={styles.detailRow}>
-                  <Text style={styles.detailLabel}>Account</Text>
-                  <Text style={styles.detailValue} selectable>
-                    {BANK_TRANSFER_DETAILS.accountNumber}
-                  </Text>
-                </View>
-                <View style={[styles.detailRow, styles.detailRowLast]}>
-                  <Text style={styles.detailLabel}>Holder</Text>
-                  <Text style={styles.detailValue}>{BANK_TRANSFER_DETAILS.accountHolder}</Text>
-                </View>
-
-                <View style={styles.warmNote}>
-                  <Text style={styles.warmNoteText}>
-                    Your unique KA-XXXXXX booking reference will be generated next to use as your
-                    transfer memo. Toss Payments is coming soon.
-                  </Text>
-                </View>
+              <View style={styles.proposalBubble}>
+                <Text style={styles.proposalText}>{proposalMessage}</Text>
+                {seekerNotes.trim() ? (
+                  <Text style={styles.proposalText}>{seekerNotes.trim()}</Text>
+                ) : null}
               </View>
+            </View>
+
+            <View style={styles.card}>
+              <View style={styles.bankHeaderRow}>
+                <View style={styles.bankIconWrap}>
+                  <Landmark size={18} color={colors.blue} strokeWidth={1.8} />
+                </View>
+                <Text style={styles.cardHeadingInline}>Bank transfer</Text>
+              </View>
+              <Text style={styles.transferAccount} selectable>
+                {BANK_TRANSFER_DETAILS.bankName} · {BANK_TRANSFER_DETAILS.accountNumber}
+              </Text>
+              <Text style={styles.transferHolder}>{BANK_TRANSFER_DETAILS.accountHolder}</Text>
+              <Text style={styles.transferMemo}>
+                After reserving, use your <Text style={styles.transferMemoCode}>KA-XXXXXX</Text>{' '}
+                booking reference as the transfer memo.
+              </Text>
             </View>
           </ScrollView>
 
           <View
             style={[
               styles.bottomBar,
+              styles.confirmBottomBar,
               { paddingBottom: Math.max(insets.bottom, 16) },
             ]}
           >
@@ -760,6 +838,8 @@ export default function BookingFlow({
         </View>
       </View>
 
+      <ListingContext helper={helper} offering={offering} approxPrice={approxOfferingPrice} />
+
       <ScrollView
         style={styles.scroll}
         contentContainerStyle={[
@@ -768,25 +848,6 @@ export default function BookingFlow({
         ]}
         showsVerticalScrollIndicator={false}
       >
-        <View style={styles.summaryCard}>
-          <Image
-            source={helper.image}
-            resizeMode="cover"
-            style={[styles.summaryThumb, { backgroundColor: helper.color }]}
-          />
-          <View style={styles.summaryBody}>
-            <Text style={styles.summaryName} numberOfLines={1}>
-              {helper.name}
-            </Text>
-            <Text style={styles.summaryService} numberOfLines={1}>
-              {offering.serviceName}
-            </Text>
-            <Text style={styles.summaryMeta}>
-              {offering.durationMinutes} min · {formatKrwWithHome(offering.priceKrw, currency)}
-            </Text>
-          </View>
-        </View>
-
         {loadingSlots ? (
           <View style={styles.stateCard}>
             <ActivityIndicator size="small" color={colors.blue} />
@@ -1033,15 +1094,24 @@ const styles = StyleSheet.create({
     paddingTop: 16,
     gap: 20,
   },
+  confirmContent: { paddingBottom: 16 },
+  pinnedContext: {
+    paddingHorizontal: 20,
+    paddingTop: 12,
+    backgroundColor: colors.cream,
+  },
   summaryCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
+    gap: 10,
     backgroundColor: colors.white,
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: '#E8ECF2',
+    borderColor: colors.line,
     padding: 12,
+  },
+  summaryRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
   },
   summaryThumb: {
     width: 48,
@@ -1052,23 +1122,63 @@ const styles = StyleSheet.create({
     flex: 1,
     gap: 2,
   },
-  summaryName: {
+  summaryService: {
     color: colors.navy,
     fontFamily: 'Manrope_800ExtraBold',
     fontSize: 15,
-    lineHeight: 20,
-  },
-  summaryService: {
-    color: colors.blue,
-    fontFamily: 'Manrope_600SemiBold',
-    fontSize: 13,
-    lineHeight: 18,
+    lineHeight: 19,
   },
   summaryMeta: {
     color: colors.muted,
-    fontFamily: 'Manrope_500Medium',
+    fontFamily: 'Manrope_600SemiBold',
     fontSize: 12,
     lineHeight: 16,
+  },
+  areaLabel: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  areaText: {
+    flexShrink: 1,
+    color: colors.blue,
+    fontFamily: 'Manrope_700Bold',
+    fontSize: 11,
+    lineHeight: 15,
+  },
+  summaryPrice: {
+    flexShrink: 1,
+    alignItems: 'flex-end',
+  },
+  summaryAmount: {
+    color: colors.navy,
+    fontFamily: 'Manrope_800ExtraBold',
+    fontSize: 15,
+  },
+  scheduleRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    borderTopWidth: 1,
+    borderTopColor: colors.line,
+    paddingTop: 10,
+  },
+  scheduleChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexShrink: 1,
+    gap: 5,
+    borderRadius: 8,
+    backgroundColor: colors.pale,
+    paddingHorizontal: 7,
+    paddingVertical: 5,
+  },
+  scheduleText: {
+    flexShrink: 1,
+    color: colors.navy,
+    fontFamily: 'Manrope_700Bold',
+    fontSize: 11,
+    lineHeight: 15,
   },
   stateCard: {
     backgroundColor: colors.white,
@@ -1223,53 +1333,6 @@ const styles = StyleSheet.create({
     fontFamily: 'Manrope_700Bold',
     fontSize: 14,
   },
-  confirmHelperRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-  },
-  helperThumb: {
-    width: 44,
-    height: 44,
-    borderRadius: 12,
-  },
-  helperName: {
-    color: colors.navy,
-    fontFamily: 'Manrope_800ExtraBold',
-    fontSize: 15,
-    lineHeight: 20,
-  },
-  helperMeta: {
-    color: colors.muted,
-    fontFamily: 'Manrope_500Medium',
-    fontSize: 12,
-    lineHeight: 17,
-    marginTop: 2,
-  },
-  confirmServiceRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-  },
-  serviceIconWrap: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
-    backgroundColor: colors.pale,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  serviceTitle: {
-    color: colors.navy,
-    fontFamily: 'Manrope_700Bold',
-    fontSize: 14,
-    lineHeight: 19,
-  },
-  divider: {
-    height: 1,
-    backgroundColor: '#EEF1F6',
-    marginVertical: 12,
-  },
   detailRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',
@@ -1356,70 +1419,93 @@ const styles = StyleSheet.create({
     fontSize: 12,
     lineHeight: 17,
   },
-  modeContextNote: {
-    borderRadius: 12,
-    backgroundColor: colors.cream,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
+  fieldCard: {
+    gap: 16,
   },
-  modeContextNoteText: {
-    color: colors.muted,
-    fontFamily: 'Manrope_500Medium',
-    fontSize: 13,
-    lineHeight: 18,
+  suggestionRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  suggestionChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexShrink: 1,
+    gap: 5,
+    minHeight: 36,
+    borderWidth: 1,
+    borderColor: colors.line,
+    borderRadius: 999,
+    backgroundColor: colors.pale,
+    paddingHorizontal: 9,
+    paddingVertical: 6,
+  },
+  suggestionChipSelected: {
+    backgroundColor: colors.blue,
+    borderColor: colors.blue,
+  },
+  suggestionText: {
+    flexShrink: 1,
+    color: colors.navy,
+    fontFamily: 'Manrope_700Bold',
+    fontSize: 11,
+    lineHeight: 15,
+  },
+  suggestionTextSelected: {
+    color: colors.white,
   },
   multilineInput: {
     minHeight: 84,
     paddingTop: 10,
   },
-  pillMuted: {
+  proposalCard: {
     backgroundColor: colors.white,
+    borderRadius: 16,
     borderWidth: 1,
-    borderColor: '#E8ECF2',
-    borderRadius: 999,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
+    borderColor: colors.line,
+    padding: 14,
+    gap: 10,
   },
-  pillMutedText: {
-    color: colors.muted,
-    fontFamily: 'Manrope_600SemiBold',
-    fontSize: 11,
-  },
-  paymentTopRow: {
+  proposalHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    flexWrap: 'wrap',
     gap: 8,
-    marginBottom: 8,
   },
-  paymentTitle: {
+  proposalBubble: {
+    backgroundColor: colors.pale,
+    borderRadius: 16,
+    borderTopLeftRadius: 4,
+    padding: 12,
+    gap: 8,
+  },
+  proposalText: {
+    color: colors.navy,
+    fontFamily: 'Manrope_500Medium',
+    fontSize: 13,
+    lineHeight: 20,
+  },
+  transferAccount: {
     color: colors.navy,
     fontFamily: 'Manrope_700Bold',
-    fontSize: 14,
+    fontSize: 13,
+    lineHeight: 18,
   },
-  amberBadge: {
-    backgroundColor: '#FEF3C7',
-    borderRadius: 999,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-  },
-  amberBadgeText: {
-    color: '#92400E',
-    fontFamily: 'Manrope_700Bold',
-    fontSize: 11,
-  },
-  warmNote: {
-    marginTop: 12,
-    borderRadius: 12,
-    padding: 12,
-    backgroundColor: '#EFEDE7',
-  },
-  warmNoteText: {
+  transferHolder: {
     color: colors.muted,
-    fontFamily: 'Manrope_400Regular',
+    fontFamily: 'Manrope_600SemiBold',
     fontSize: 12,
     lineHeight: 18,
+  },
+  transferMemo: {
+    color: colors.muted,
+    fontFamily: 'Manrope_500Medium',
+    fontSize: 12,
+    lineHeight: 18,
+    marginTop: 8,
+  },
+  transferMemoCode: {
+    color: colors.navy,
+    fontFamily: 'Manrope_800ExtraBold',
   },
   errorBanner: {
     backgroundColor: '#FEF2F2',
@@ -1563,6 +1649,7 @@ const styles = StyleSheet.create({
     paddingTop: 12,
     paddingHorizontal: 20,
   },
+  confirmBottomBar: { position: 'relative' },
   bottomLeft: {
     flex: 1,
     gap: 2,
