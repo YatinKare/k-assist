@@ -87,7 +87,10 @@ tags:
           text: "Meeting spot.*"
           index: 1
 - inputText: "E2E Seomyeon Station"
-- hideKeyboard
+- pressKey: Enter
+- tapOn:
+    text: "Done"
+    optional: true
 - scrollUntilVisible:
     element:
       text: "Confirm (and|&) reserve"
@@ -125,7 +128,9 @@ tags:
 - extendedWaitUntil:
     visible: "Cancel booking\\?"
     timeout: 10000
-- tapOn: "Cancel booking"
+- tapOn:
+    text: "Cancel booking"
+    above: "Keep booking"
 - extendedWaitUntil:
     visible: "Cancelled"
     timeout: 15000
