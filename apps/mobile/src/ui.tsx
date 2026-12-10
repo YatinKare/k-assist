@@ -1,6 +1,8 @@
 import { Image, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { ArrowUpRight, FileText, GraduationCap, House, Landmark, MapPin, ShoppingBag, Smartphone } from 'lucide-react-native';
 import { colors, onboardingProfile } from './data';
+import { useCurrency } from './lib/currency';
+import { formatApproxHomeCurrency } from './lib/format';
 import type { HelperProfile } from './types';
 
 export function ServiceIcon({ name, size = 22, color = colors.blue }: {name: string; size?: number; color?: string}) {
@@ -18,6 +20,8 @@ export function HelperCard({
   variant?: 'portrait' | 'row' | 'feature';
 }) {
   const { width } = useWindowDimensions();
+  const { currency } = useCurrency();
+  const approxRate = formatApproxHomeCurrency(helper.hourlyRateKrw, currency);
   const isRow = variant === 'row';
   const isFeature = variant === 'feature';
   const photoWidth = isRow ? 84 : isFeature ? width - 40 : 238;
@@ -27,6 +31,7 @@ export function HelperCard({
       testID={`helper-card-info-${helper.slug}`}
       accessibilityRole="button"
       accessibilityLabel={`View ${helper.name}'s profile`}
+      accessibilityHint={`${helper.rate} per hour${approxRate ? `, ${approxRate} per hour` : ''}`}
       onPress={() => onOpen(helper)}
       style={({ pressed }) => [
         styles.card,
@@ -74,10 +79,17 @@ export function HelperCard({
           </Text>
         )}
         <View style={styles.priceRow}>
-          <Text style={styles.price}>
-            {helper.rate}
-            <Text style={styles.perHour}> / hr</Text>
-          </Text>
+          <View>
+            <Text style={styles.price}>
+              {helper.rate}
+              <Text style={styles.perHour}> / hr</Text>
+            </Text>
+            {approxRate ? (
+              <Text style={styles.approxPrice} numberOfLines={1}>
+                {approxRate} / hr
+              </Text>
+            ) : null}
+          </View>
           {isRow && (
             <View style={styles.availabilityRow}>
               <Text style={styles.availabilityText} numberOfLines={1}>
@@ -154,6 +166,13 @@ const styles = StyleSheet.create({
   },
   price: { color: colors.navy, fontFamily: 'Manrope_700Bold', fontSize: 14 },
   perHour: { color: colors.muted, fontFamily: 'Manrope_400Regular', fontSize: 11 },
+  approxPrice: {
+    color: colors.muted,
+    fontFamily: 'Manrope_500Medium',
+    fontSize: 11,
+    lineHeight: 15,
+    marginTop: 1,
+  },
   availabilityRow: {
     flexDirection: 'row',
     alignItems: 'center',

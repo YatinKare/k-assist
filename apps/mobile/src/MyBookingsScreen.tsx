@@ -23,6 +23,7 @@ import { colors } from './data';
 import { BANK_TRANSFER_DETAILS } from './lib/bankTransfer';
 import type { BookingRecord, MeetingMode } from './lib/bookingApi';
 import {
+  formatApproxHomeCurrency,
   formatBookingStatus,
   formatKrw,
   formatKstFullDate,
@@ -30,6 +31,7 @@ import {
   formatMeetingMode,
   formatPaymentStatus,
 } from './lib/format';
+import { useCurrency } from './lib/currency';
 import { ServiceIcon } from './ui';
 
 export type MyBookingsScreenProps = {
@@ -77,6 +79,7 @@ export default function MyBookingsScreen({
   onCancelBooking,
   onBrowseServices,
 }: MyBookingsScreenProps) {
+  const { currency } = useCurrency();
   const [expandedOverrides, setExpandedOverrides] = useState<Record<string, boolean>>({});
   const [cancellingId, setCancellingId] = useState<string | null>(null);
 
@@ -197,6 +200,7 @@ export default function MyBookingsScreen({
             const meetingLabel = booking.meetingLocation
               ? `${formatMeetingMode(booking.meetingMode)} · ${booking.meetingLocation}`
               : formatMeetingMode(booking.meetingMode);
+            const approxPrice = formatApproxHomeCurrency(booking.quotedPriceKrw, currency);
 
             return (
               <View
@@ -217,7 +221,12 @@ export default function MyBookingsScreen({
                       </Text>
                     </View>
                   </View>
-                  <Text style={styles.price}>{formatKrw(booking.quotedPriceKrw)}</Text>
+                  <View style={styles.priceWrap}>
+                    <Text style={styles.price}>{formatKrw(booking.quotedPriceKrw)}</Text>
+                    {approxPrice ? (
+                      <Text style={styles.approxPrice}>{approxPrice}</Text>
+                    ) : null}
+                  </View>
                 </View>
 
                 <View style={styles.pillsRow}>
@@ -525,10 +534,20 @@ const styles = StyleSheet.create({
     fontFamily: 'Manrope_600SemiBold',
     letterSpacing: 0.3,
   },
+  priceWrap: {
+    alignItems: 'flex-end',
+  },
   price: {
     color: colors.navy,
     fontSize: 15,
     fontFamily: 'Manrope_800ExtraBold',
+  },
+  approxPrice: {
+    color: colors.muted,
+    fontSize: 11,
+    lineHeight: 15,
+    fontFamily: 'Manrope_500Medium',
+    marginTop: 1,
   },
   pillsRow: {
     flexDirection: 'row',

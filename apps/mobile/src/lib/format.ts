@@ -25,6 +25,146 @@ export function formatKrw(amount: number): string {
   return `${sign}₩${digits}`;
 }
 
+export type HomeCurrencyOption = {
+  code:
+    | 'USD'
+    | 'EUR'
+    | 'GBP'
+    | 'JPY'
+    | 'CNY'
+    | 'INR'
+    | 'AUD'
+    | 'CAD'
+    | 'SGD'
+    | 'THB'
+    | 'PHP'
+    | 'VND'
+    | 'KRW';
+  symbol: string;
+  name: string;
+  /** Approximate KRW per 1 unit of this currency (display only; KRW is authoritative). */
+  krwPerUnit: number;
+};
+
+export type HomeCurrencyCode = HomeCurrencyOption['code'];
+
+export const SUPPORTED_HOME_CURRENCIES: readonly HomeCurrencyOption[] = [
+  { code: 'USD', symbol: '$', name: 'US Dollar', krwPerUnit: 1400 },
+  { code: 'EUR', symbol: '€', name: 'Euro', krwPerUnit: 1520 },
+  { code: 'GBP', symbol: '£', name: 'British Pound', krwPerUnit: 1780 },
+  { code: 'JPY', symbol: '¥', name: 'Japanese Yen', krwPerUnit: 9.2 },
+  { code: 'CNY', symbol: '¥', name: 'Chinese Yuan', krwPerUnit: 193 },
+  { code: 'INR', symbol: '₹', name: 'Indian Rupee', krwPerUnit: 16.5 },
+  { code: 'AUD', symbol: 'A$', name: 'Australian Dollar', krwPerUnit: 910 },
+  { code: 'CAD', symbol: 'C$', name: 'Canadian Dollar', krwPerUnit: 1000 },
+  { code: 'SGD', symbol: 'S$', name: 'Singapore Dollar', krwPerUnit: 1040 },
+  { code: 'THB', symbol: '฿', name: 'Thai Baht', krwPerUnit: 41 },
+  { code: 'PHP', symbol: '₱', name: 'Philippine Peso', krwPerUnit: 24 },
+  { code: 'VND', symbol: '₫', name: 'Vietnamese Dong', krwPerUnit: 0.055 },
+  { code: 'KRW', symbol: '₩', name: 'Korean Won (KRW only)', krwPerUnit: 1 },
+] as const;
+
+const HOME_CURRENCY_MAP: Record<HomeCurrencyCode, HomeCurrencyOption> =
+  SUPPORTED_HOME_CURRENCIES.reduce(
+    (acc, option) => {
+      acc[option.code] = option;
+      return acc;
+    },
+    {} as Record<HomeCurrencyCode, HomeCurrencyOption>,
+  );
+
+const REGION_TO_CURRENCY: Record<string, HomeCurrencyCode> = {
+  US: 'USD',
+  GB: 'GBP',
+  UK: 'GBP',
+  IN: 'INR',
+  JP: 'JPY',
+  CN: 'CNY',
+  AU: 'AUD',
+  CA: 'CAD',
+  SG: 'SGD',
+  TH: 'THB',
+  PH: 'PHP',
+  VN: 'VND',
+  DE: 'EUR',
+  FR: 'EUR',
+  ES: 'EUR',
+  IT: 'EUR',
+  NL: 'EUR',
+  BE: 'EUR',
+  AT: 'EUR',
+  IE: 'EUR',
+  PT: 'EUR',
+  FI: 'EUR',
+  GR: 'EUR',
+};
+
+const ZERO_DECIMAL_CURRENCIES = new Set<HomeCurrencyCode>(['JPY', 'VND', 'KRW']);
+
+export function isSupportedHomeCurrency(value: string): value is HomeCurrencyCode {
+  return Object.prototype.hasOwnProperty.call(HOME_CURRENCY_MAP, value);
+}
+
+export function getHomeCurrencyOption(code: HomeCurrencyCode): HomeCurrencyOption {
+  return HOME_CURRENCY_MAP[code] ?? HOME_CURRENCY_MAP.USD;
+}
+
+export function detectDefaultHomeCurrency(locale?: string): HomeCurrencyCode {
+  let resolvedLocale = locale;
+  if (!resolvedLocale) {
+    try {
+      resolvedLocale = Intl.DateTimeFormat().resolvedOptions().locale;
+    } catch {
+      return 'USD';
+    }
+  }
+  if (!resolvedLocale) {
+    return 'USD';
+  }
+  const parts = resolvedLocale.replace(/_/g, '-').split('-');
+  for (let i = 1; i < parts.length; i += 1) {
+    const subtag = parts[i].toUpperCase();
+    if (subtag.length === 2 && REGION_TO_CURRENCY[subtag]) {
+      return REGION_TO_CURRENCY[subtag];
+    }
+  }
+  return 'USD';
+}
+
+export function formatApproxHomeCurrency(
+  amountKrw: number,
+  currencyCode: HomeCurrencyCode,
+): string | null {
+  if (currencyCode === 'KRW') {
+    return null;
+  }
+  const option = getHomeCurrencyOption(currencyCode);
+  const converted = amountKrw / option.krwPerUnit;
+  const sign = converted < 0 ? '-' : '';
+  const abs = Math.abs(converted);
+  const isZeroDecimal = ZERO_DECIMAL_CURRENCIES.has(currencyCode);
+
+  let formattedNumber: string;
+  if (isZeroDecimal || abs >= 10 || abs === 0) {
+    formattedNumber = Math.round(abs)
+      .toString()
+      .replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  } else {
+    formattedNumber = abs.toFixed(2);
+  }
+
+  return `≈ ${sign}${option.symbol}${formattedNumber}`;
+}
+
+export function formatKrwWithHome(
+  amountKrw: number,
+  currencyCode: HomeCurrencyCode,
+): string {
+  const krw = formatKrw(amountKrw);
+  const approx = formatApproxHomeCurrency(amountKrw, currencyCode);
+  return approx ? `${krw} (${approx})` : krw;
+}
+
 export function getKstDateKey(iso: string): string {
   const d = toKstDate(iso);
   return `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())}`;
