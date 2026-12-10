@@ -3,6 +3,7 @@ import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from
 import * as Haptics from 'expo-haptics';
 import { Info } from 'lucide-react-native';
 import { colors, getServiceExplanation, onboardingProfile } from '../data';
+import { LiquidGlassGroup, LiquidGlassSurface } from '../lib/liquidGlass';
 import type { HomeProps, ServiceItem } from '../types';
 import { HelperCard, ServiceIcon } from '../ui';
 
@@ -81,7 +82,7 @@ export default function ServicesHome({
 
           <View style={styles.grid}>
             {serviceRows.map((row, rowIndex) => (
-              <View key={rowIndex} style={styles.gridRow}>
+              <LiquidGlassGroup key={rowIndex} spacing={12} style={styles.gridRow}>
                 {row.map(service => {
                   const active = selected.id === service.id;
                   return (
@@ -98,34 +99,50 @@ export default function ServicesHome({
                       }}
                       style={({ pressed }) => [
                         styles.serviceTile,
-                        active && styles.serviceTileActive,
                         pressed && styles.pressed,
                       ]}
                     >
-                      <View style={[styles.iconWrap, active && styles.iconWrapActive]}>
-                        <ServiceIcon
-                          name={service.icon}
-                          size={18}
-                          color={active ? colors.white : colors.blue}
-                        />
-                      </View>
-                      <Text
-                        style={[styles.serviceName, active && styles.serviceNameActive]}
-                        numberOfLines={2}
+                      <LiquidGlassSurface
+                        glassEffectStyle="regular"
+                        isInteractive
+                        tintColor={active ? '#2E6FF2E6' : '#FFFFFFC8'}
+                        style={styles.serviceTileSurface}
+                        fallbackStyle={[
+                          styles.serviceTileFallback,
+                          active && styles.serviceTileActiveFallback,
+                        ]}
                       >
-                        {service.name}
-                      </Text>
+                        <View style={[styles.iconWrap, active && styles.iconWrapActive]}>
+                          <ServiceIcon
+                            name={service.icon}
+                            size={18}
+                            color={active ? colors.white : colors.blue}
+                          />
+                        </View>
+                        <Text
+                          style={[styles.serviceName, active && styles.serviceNameActive]}
+                          numberOfLines={2}
+                        >
+                          {service.name}
+                        </Text>
+                      </LiquidGlassSurface>
                     </Pressable>
                   );
                 })}
-              </View>
+              </LiquidGlassGroup>
             ))}
           </View>
 
-          <View testID="selected-service-explanation" style={styles.explanationBanner}>
+          <LiquidGlassSurface
+            testID="selected-service-explanation"
+            glassEffectStyle="regular"
+            tintColor="#EAF0FFCC"
+            style={styles.explanationBanner}
+            fallbackStyle={styles.explanationBannerFallback}
+          >
             <Info size={15} color={colors.blue} />
             <Text style={styles.explanationText}>{getServiceExplanation(selected)}</Text>
-          </View>
+          </LiquidGlassSurface>
 
           <View style={styles.helpersHeader}>
             <Text style={styles.helpersTitle}>
@@ -158,7 +175,7 @@ export default function ServicesHome({
 
 const styles = StyleSheet.create({
   scroll: { flex: 1, backgroundColor: colors.cream },
-  content: { paddingHorizontal: 20, paddingTop: 12, paddingBottom: 24 },
+  content: { paddingHorizontal: 20, paddingTop: 12, paddingBottom: 108 },
   headingBlock: { marginBottom: 28 },
   loadingState: {
     alignItems: 'center',
@@ -234,18 +251,25 @@ const styles = StyleSheet.create({
   gridRow: { flexDirection: 'row', gap: 12 },
   serviceTile: {
     flex: 1,
+    borderRadius: 16,
+  },
+  serviceTileSurface: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
     minHeight: 68,
     borderRadius: 16,
+    overflow: 'hidden',
     paddingHorizontal: 12,
     paddingVertical: 14,
+  },
+  serviceTileFallback: {
     backgroundColor: colors.white,
     borderWidth: 1,
     borderColor: '#E8ECF2',
   },
-  serviceTileActive: { backgroundColor: colors.blue, borderColor: colors.blue },
+  serviceTileActiveFallback: { backgroundColor: colors.blue, borderColor: colors.blue },
   pressed: { opacity: 0.88, transform: [{ scale: 0.985 }] },
   iconWrap: {
     width: 36,
@@ -265,16 +289,19 @@ const styles = StyleSheet.create({
   },
   serviceNameActive: { color: colors.white },
   explanationBanner: {
-    backgroundColor: colors.pale,
-    borderColor: '#DCE6FF',
-    borderWidth: 1,
     borderRadius: 14,
+    overflow: 'hidden',
     paddingHorizontal: 14,
     paddingVertical: 11,
     marginTop: 12,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
+  },
+  explanationBannerFallback: {
+    backgroundColor: colors.pale,
+    borderColor: '#DCE6FF',
+    borderWidth: 1,
   },
   explanationText: {
     color: colors.navy,
