@@ -8,7 +8,8 @@
     "ios": "expo run:ios",
     "android": "expo run:android",
     "prebuild": "expo prebuild",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test:e2e:unit": "python3 -m unittest discover -s e2e -p 'test_*.py'"
   },
   "dependencies": {
     "@expo-google-fonts/manrope": "^0.4.3",

@@ -24,6 +24,7 @@ export function HelperCard({
   const photoHeight = isRow ? 96 : isFeature ? 214 : 200;
   return (
     <Pressable
+      testID={`helper-card-info-${helper.slug}`}
       accessibilityRole="button"
       accessibilityLabel={`View ${helper.name}'s profile`}
       onPress={() => onOpen(helper)}
