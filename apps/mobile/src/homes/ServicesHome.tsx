@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import * as Haptics from 'expo-haptics';
-import { Sparkles } from 'lucide-react-native';
 import { colors, onboardingProfile } from '../data';
 import type { HomeProps, ServiceItem } from '../types';
 import { HelperCard, ServiceIcon } from '../ui';
@@ -52,9 +51,7 @@ export default function ServicesHome({
       showsVerticalScrollIndicator={false}
     >
       <View style={styles.headingBlock}>
-        <Text style={styles.eyebrow}>A GOOD PLACE TO START</Text>
         <Text style={styles.title}>What can we help with?</Text>
-        <Text style={styles.subtitle}>Choose a task. Find someone who knows the way.</Text>
       </View>
 
       {loading && services.length === 0 ? (
@@ -77,7 +74,7 @@ export default function ServicesHome({
       ) : selected ? (
         <>
           <View style={styles.sectionHeading}>
-            <Text style={styles.sectionTitle}>Explore services</Text>
+            <Text style={styles.sectionTitle}>Our services</Text>
             <Text style={styles.countLabel}>{services.length} options</Text>
           </View>
 
@@ -125,18 +122,9 @@ export default function ServicesHome({
           </View>
 
           <View style={styles.helpersHeader}>
-            <View style={styles.helperEyebrowRow}>
-              <Sparkles size={12} color={colors.blue} strokeWidth={2} />
-              <Text style={styles.eyebrow}>{selected.name.toUpperCase()}</Text>
-            </View>
-            <View style={styles.helpersTitleRow}>
-              <Text style={styles.helpersTitle}>People who can help</Text>
-              <View style={styles.matchPill}>
-                <Text style={styles.matchCount}>
-                  {people.length} {people.length === 1 ? 'person' : 'people'}
-                </Text>
-              </View>
-            </View>
+            <Text style={styles.helpersTitle}>
+              {people.length} {people.length === 1 ? 'Person' : 'People'} who can help
+            </Text>
           </View>
 
           {people.length > 0 ? (
@@ -156,11 +144,6 @@ export default function ServicesHome({
               <Text style={styles.emptyCopy}>Try another service to see who can help in Busan.</Text>
             </View>
           )}
-
-          <View style={styles.footerNote}>
-            <View style={styles.footerDot} />
-            <Text style={styles.footerText}>A familiar face can make the next step feel easier.</Text>
-          </View>
         </>
       ) : null}
     </ScrollView>
@@ -216,12 +199,6 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontFamily: 'Manrope_700Bold',
   },
-  eyebrow: {
-    color: colors.blue,
-    fontSize: 11,
-    letterSpacing: 1.2,
-    fontFamily: 'Manrope_800ExtraBold',
-  },
   title: {
     color: colors.navy,
     fontSize: 28,
@@ -229,13 +206,6 @@ const styles = StyleSheet.create({
     letterSpacing: -0.7,
     fontFamily: 'Manrope_800ExtraBold',
     marginTop: 4,
-  },
-  subtitle: {
-    color: colors.muted,
-    fontSize: 14,
-    lineHeight: 20,
-    fontFamily: 'Manrope_500Medium',
-    marginTop: 8,
   },
   sectionHeading: {
     flexDirection: 'row',
@@ -289,13 +259,6 @@ const styles = StyleSheet.create({
   },
   serviceNameActive: { color: colors.white },
   helpersHeader: { marginTop: 28, marginBottom: 12 },
-  helperEyebrowRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginBottom: 4 },
-  helpersTitleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 12,
-  },
   helpersTitle: {
     color: colors.navy,
     fontSize: 18,
@@ -304,15 +267,6 @@ const styles = StyleSheet.create({
     fontFamily: 'Manrope_800ExtraBold',
     flexShrink: 1,
   },
-  matchPill: {
-    backgroundColor: colors.white,
-    borderWidth: 1,
-    borderColor: '#E8ECF2',
-    paddingHorizontal: 12,
-    paddingVertical: 4,
-    borderRadius: 999,
-  },
-  matchCount: { color: colors.navy, fontSize: 11, fontFamily: 'Manrope_700Bold' },
   helperList: { gap: 12 },
   emptyState: {
     minHeight: 84,
@@ -325,7 +279,4 @@ const styles = StyleSheet.create({
   },
   emptyTitle: { color: colors.navy, fontSize: 13, fontFamily: 'Manrope_700Bold' },
   emptyCopy: { color: colors.muted, fontSize: 12, fontFamily: 'Manrope_500Medium', marginTop: 4 },
-  footerNote: { marginTop: 24, flexDirection: 'row', alignItems: 'center', gap: 8 },
-  footerDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: '#E8A45B' },
-  footerText: { flex: 1, color: '#8C97A8', fontSize: 11, fontFamily: 'Manrope_500Medium' },
 });

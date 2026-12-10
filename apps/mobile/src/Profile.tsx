@@ -103,10 +103,6 @@ export default function Profile({
         />
         <View style={styles.body}>
           <View style={styles.handle} />
-          <View style={styles.overline}>
-            <View style={styles.dot} />
-            <Text style={styles.available}>{helper.availability}</Text>
-          </View>
           <View style={styles.nameRow}>
             <Text style={styles.name}>{helper.name}</Text>
             <Pressable
@@ -254,9 +250,6 @@ const styles = StyleSheet.create({
   screen: { ...StyleSheet.absoluteFillObject, backgroundColor: colors.cream, zIndex: 20 },
   body: { backgroundColor: colors.cream, borderTopLeftRadius: 24, borderTopRightRadius: 24, marginTop: -24, paddingTop: 12, paddingHorizontal: 20, paddingBottom: 16 },
   handle: { width: 36, height: 4, borderRadius: 2, backgroundColor: '#D6DAE2', alignSelf: 'center', marginBottom: 20 },
-  overline: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: '#45846C' },
-  available: { color: '#45846C', fontFamily: 'Manrope_600SemiBold', fontSize: 12 },
   nameRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginTop: 4 },
   name: { color: colors.navy, fontFamily: 'Manrope_800ExtraBold', fontSize: 28, lineHeight: 34, letterSpacing: -0.8, flex: 1 },
   save: { width: 40, height: 40, borderRadius: 20, backgroundColor: colors.white, borderWidth: 1, borderColor: '#E8ECF2', alignItems: 'center', justifyContent: 'center' },

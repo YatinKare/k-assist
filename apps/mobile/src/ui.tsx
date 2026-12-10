@@ -50,7 +50,6 @@ export function HelperCard({
         />
         {!isRow && (
           <View pointerEvents="none" style={styles.photoBadge}>
-            <View style={styles.dot} />
             <Text style={styles.badgeText}>{helper.availability}</Text>
           </View>
         )}
@@ -81,7 +80,6 @@ export function HelperCard({
           </Text>
           {isRow && (
             <View style={styles.availabilityRow}>
-              <View style={styles.dot} />
               <Text style={styles.availabilityText} numberOfLines={1}>
                 {helper.availability}
               </Text>
@@ -181,5 +179,4 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   badgeText: { color: colors.navy, fontFamily: 'Manrope_600SemiBold', fontSize: 10 },
-  dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: '#3C8768' },
 });
