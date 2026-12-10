@@ -13,7 +13,7 @@ export type {
   ServiceItem,
 } from './lib/bookingApi';
 
-export type AppTab = 'services' | 'bookings';
+export type AppTab = 'services' | 'bookings' | 'account';
 export type AppRoleMode = 'seeker' | 'helper';
 export type OpenHelper = (helper: HelperProfile, service: ServiceItem) => void;
 export type HomeProps = {

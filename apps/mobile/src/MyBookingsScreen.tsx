@@ -41,7 +41,7 @@ export type MyBookingsScreenProps = {
   error: string | null;
   highlightBookingId?: string | null;
   onRefresh: () => void;
-  onCancelBooking: (bookingId: string) => Promise<void>;
+  onCancelBooking: (booking: BookingRecord) => Promise<void>;
   onBrowseServices: () => void;
 };
 
@@ -112,13 +112,20 @@ export default function MyBookingsScreen({
       [
         { text: 'Keep booking', style: 'cancel' },
         {
-          text: 'Cancel booking',
+          text: 'Cancel reservation',
           style: 'destructive',
           onPress: () => {
             setCancellingId(booking.id);
-            void onCancelBooking(booking.id).finally(() => {
-              setCancellingId(current => (current === booking.id ? null : current));
-            });
+            void onCancelBooking(booking)
+              .catch(error => {
+                Alert.alert(
+                  'Couldn’t cancel booking',
+                  error instanceof Error ? error.message : 'Please try again.',
+                );
+              })
+              .finally(() => {
+                setCancellingId(current => (current === booking.id ? null : current));
+              });
           },
         },
       ],

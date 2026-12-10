@@ -29,16 +29,15 @@ tags:
     timeout: 120000
 - waitForAnimationToEnd
 
-# Cycle 1 (photo area): Phone setup -> Daniel Reyes
+# Cycle 1: Phone setup -> Daniel Reyes
 - tapOn: "Phone setup.*"
 - scrollUntilVisible:
     element:
-      text: "View Daniel Reyes's profile"
-      index: 0
+      id: "helper-card-info-daniel"
     direction: DOWN
+    centerElement: true
 - tapOn:
-    text: "View Daniel Reyes's profile"
-    index: 0
+    id: "helper-card-info-daniel"
 - extendedWaitUntil:
     visible: "Reserve a time"
     timeout: 10000
@@ -48,12 +47,13 @@ tags:
     visible: "What can we help with\\?"
     timeout: 10000
 
-# Cycle 2 (text area): Housing appointments -> Sarah Kim
+# Cycle 2: Housing appointments -> Sarah Kim
 - tapOn: "Housing appointments.*"
 - scrollUntilVisible:
     element:
       id: "helper-card-info-sarah"
     direction: DOWN
+    centerElement: true
 - tapOn:
     id: "helper-card-info-sarah"
 - extendedWaitUntil:
@@ -65,16 +65,15 @@ tags:
     visible: "What can we help with\\?"
     timeout: 10000
 
-# Cycle 3 (photo area): Government forms -> Sarah Kim
+# Cycle 3: Government forms -> Sarah Kim
 - tapOn: "Government forms.*"
 - scrollUntilVisible:
     element:
-      text: "View Sarah Kim's profile"
-      index: 0
+      id: "helper-card-info-sarah"
     direction: DOWN
+    centerElement: true
 - tapOn:
-    text: "View Sarah Kim's profile"
-    index: 0
+    id: "helper-card-info-sarah"
 - extendedWaitUntil:
     visible: "Reserve a time"
     timeout: 10000
@@ -84,12 +83,13 @@ tags:
     visible: "What can we help with\\?"
     timeout: 10000
 
-# Cycle 4 (text area): Bank visits -> Ananya Rao
+# Cycle 4: Bank visits -> Ananya Rao
 - tapOn: "Bank visits.*"
 - scrollUntilVisible:
     element:
       id: "helper-card-info-ananya"
     direction: DOWN
+    centerElement: true
 - tapOn:
     id: "helper-card-info-ananya"
 - extendedWaitUntil:
