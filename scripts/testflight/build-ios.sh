@@ -134,7 +134,7 @@ RUBY
 archive="$work/KAssist.xcarchive"
 xcodebuild -workspace apps/mobile/ios/KAssist.xcworkspace -scheme KAssist -configuration Release \
   -destination 'generic/platform=iOS' -archivePath "$archive" \
-  -derivedDataPath "$work/DerivedData" ENTRY_FILE=index.ts \
+  -derivedDataPath "$work/DerivedData" ENTRY_FILE=apps/mobile/index.ts \
   MARKETING_VERSION="$version" CURRENT_PROJECT_VERSION="$build" archive
 cat > "$work/ExportOptions.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
