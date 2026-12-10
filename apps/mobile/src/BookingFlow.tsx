@@ -15,7 +15,18 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
-import { AlertCircle, ArrowLeft, CheckCircle2, Landmark, RefreshCw } from 'lucide-react-native';
+import {
+  AlertCircle,
+  ArrowLeft,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  Landmark,
+  RefreshCw,
+} from 'lucide-react-native';
+import { Calendar } from 'react-native-calendars';
+import type { MarkedDates, Theme } from 'react-native-calendars/src/types';
 import { colors } from './data';
 import { BANK_TRANSFER_DETAILS } from './lib/bankTransfer';
 import {
@@ -52,6 +63,26 @@ type DateGroup = {
   dateKey: string;
   chip: ReturnType<typeof formatKstDateChip>;
   slots: AvailabilitySlot[];
+};
+
+const calendarTheme: Theme = {
+  backgroundColor: colors.white,
+  calendarBackground: colors.white,
+  monthTextColor: colors.navy,
+  textMonthFontFamily: 'Manrope_700Bold',
+  textMonthFontSize: 15,
+  textSectionTitleColor: colors.muted,
+  textDayHeaderFontFamily: 'Manrope_600SemiBold',
+  textDayHeaderFontSize: 11,
+  dayTextColor: colors.navy,
+  textDayFontFamily: 'Manrope_600SemiBold',
+  textDayFontSize: 14,
+  textDisabledColor: '#CBD5E1',
+  todayTextColor: colors.blue,
+  selectedDayBackgroundColor: colors.blue,
+  selectedDayTextColor: colors.white,
+  dotColor: colors.blue,
+  selectedDotColor: colors.white,
 };
 
 export default function BookingFlow({
@@ -152,6 +183,37 @@ export default function BookingFlow({
     () => dateGroups.find((group) => group.dateKey === selectedDateKey) ?? dateGroups[0] ?? null,
     [dateGroups, selectedDateKey],
   );
+  const activeDateKey = activeDateGroup?.dateKey;
+  const slotCount = activeDateGroup?.slots.length ?? 0;
+
+  const { markedDates, availableDateKeys } = useMemo(() => {
+    const markedDates: MarkedDates = {};
+    const availableDateKeys = new Set<string>();
+    for (const { dateKey } of dateGroups) {
+      const isSelected = dateKey === activeDateKey;
+      availableDateKeys.add(dateKey);
+      markedDates[dateKey] = {
+        disabled: false,
+        disableTouchEvent: false,
+        marked: true,
+        dotColor: isSelected ? colors.white : colors.blue,
+        selected: isSelected,
+        selectedColor: colors.blue,
+        selectedTextColor: colors.white,
+      };
+    }
+
+    // The calendar gives today's local date priority over disabledByDefault.
+    const today = new Date();
+    const month = String(today.getMonth() + 1).padStart(2, '0');
+    const day = String(today.getDate()).padStart(2, '0');
+    const todayKey = `${today.getFullYear()}-${month}-${day}`;
+    if (!availableDateKeys.has(todayKey)) {
+      markedDates[todayKey] = { disabled: true, disableTouchEvent: true };
+    }
+
+    return { markedDates, availableDateKeys };
+  }, [activeDateKey, dateGroups]);
 
   const slotRows = useMemo<AvailabilitySlot[][]>(() => {
     const activeSlots = activeDateGroup?.slots ?? [];
@@ -716,7 +778,7 @@ export default function BookingFlow({
               <Text style={styles.retryButtonText}>Try again</Text>
             </Pressable>
           </View>
-        ) : dateGroups.length === 0 ? (
+        ) : !activeDateGroup ? (
           <View style={styles.stateCard}>
             <Text style={styles.stateTitle}>No open times available</Text>
             <Text style={styles.stateCopy}>
@@ -740,47 +802,36 @@ export default function BookingFlow({
                 <Text style={styles.sectionTitle}>Select a date</Text>
                 <Text style={styles.captionText}>KST (Busan)</Text>
               </View>
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.dateRow}
-              >
-                {dateGroups.map((group) => {
-                  const active = activeDateGroup?.dateKey === group.dateKey;
-                  return (
-                    <Pressable
-                      key={group.dateKey}
-                      accessibilityRole="button"
-                      accessibilityState={{ selected: active }}
-                      accessibilityLabel={`Select ${group.chip.label}`}
-                      onPress={() => handleSelectDate(group.dateKey)}
-                      style={({ pressed }) => [
-                        styles.dateChip,
-                        active && styles.dateChipActive,
-                        pressed && styles.pressed,
-                      ]}
-                    >
-                      <Text style={[styles.dateWeekday, active && styles.dateTextActive]}>
-                        {group.chip.weekday}
-                      </Text>
-                      <Text style={[styles.dateDay, active && styles.dateTextActive]}>
-                        {group.chip.day}
-                      </Text>
-                      <Text style={[styles.dateMonth, active && styles.dateMonthActive]}>
-                        {group.chip.month}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </ScrollView>
+              <Calendar
+                testID="booking-date-calendar"
+                style={styles.calendarCard}
+                theme={calendarTheme}
+                current={activeDateGroup.dateKey}
+                minDate={dateGroups[0]?.dateKey}
+                maxDate={dateGroups[dateGroups.length - 1]?.dateKey}
+                markedDates={markedDates}
+                disabledByDefault
+                disableAllTouchEventsForDisabledDays
+                hideExtraDays
+                enableSwipeMonths
+                onDayPress={(day) => {
+                  if (availableDateKeys.has(day.dateString)) handleSelectDate(day.dateString);
+                }}
+                renderArrow={(direction) =>
+                  direction === 'left' ? (
+                    <ChevronLeft size={18} color={colors.navy} />
+                  ) : (
+                    <ChevronRight size={18} color={colors.navy} />
+                  )
+                }
+              />
             </View>
 
             <View style={styles.sectionBlock}>
               <View style={styles.sectionHeadingRow}>
                 <Text style={styles.sectionTitle}>Available times</Text>
                 <Text style={styles.captionText}>
-                  {(activeDateGroup?.slots.length ?? 0)}{' '}
-                  {(activeDateGroup?.slots.length ?? 0) === 1 ? 'slot' : 'slots'}
+                  {`${activeDateGroup.chip.label} · ${slotCount} ${slotCount === 1 ? 'slot' : 'slots'}`}
                 </Text>
               </View>
               <View style={styles.slotGrid}>
@@ -804,10 +855,11 @@ export default function BookingFlow({
                             pressed && styles.pressed,
                           ]}
                         >
+                          <Clock size={14} color={active ? colors.white : colors.muted} />
                           <Text style={[styles.slotTime, active && styles.slotTimeActive]}>
-                            {rangeLabel}
+                            {rangeLabel}{' '}
+                            <Text style={[styles.slotSub, active && styles.slotSubActive]}>KST</Text>
                           </Text>
-                          <Text style={[styles.slotSub, active && styles.slotSubActive]}>KST</Text>
                         </Pressable>
                       );
                     })}
@@ -1040,47 +1092,14 @@ const styles = StyleSheet.create({
     color: colors.muted,
     fontFamily: 'Manrope_600SemiBold',
     fontSize: 12,
+    flexShrink: 1,
+    textAlign: 'right',
   },
-  dateRow: {
-    gap: 10,
-    paddingRight: 4,
-  },
-  dateChip: {
-    minWidth: 74,
+  calendarCard: {
     borderRadius: 16,
     backgroundColor: colors.white,
     borderWidth: 1,
     borderColor: '#E8ECF2',
-    paddingVertical: 12,
-    paddingHorizontal: 12,
-    alignItems: 'center',
-    gap: 2,
-  },
-  dateChipActive: {
-    backgroundColor: colors.blue,
-    borderColor: colors.blue,
-  },
-  dateWeekday: {
-    color: colors.muted,
-    fontFamily: 'Manrope_600SemiBold',
-    fontSize: 11,
-  },
-  dateDay: {
-    color: colors.navy,
-    fontFamily: 'Manrope_800ExtraBold',
-    fontSize: 20,
-    lineHeight: 24,
-  },
-  dateMonth: {
-    color: colors.muted,
-    fontFamily: 'Manrope_500Medium',
-    fontSize: 11,
-  },
-  dateTextActive: {
-    color: colors.white,
-  },
-  dateMonthActive: {
-    color: 'rgba(255,255,255,0.85)',
   },
   slotGrid: {
     gap: 12,
@@ -1091,15 +1110,16 @@ const styles = StyleSheet.create({
   },
   slotTile: {
     flex: 1,
-    minHeight: 64,
+    flexDirection: 'row',
+    alignItems: 'center',
+    minHeight: 56,
     borderRadius: 16,
     backgroundColor: colors.white,
     borderWidth: 1,
     borderColor: '#E8ECF2',
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    justifyContent: 'center',
-    gap: 2,
+    paddingHorizontal: 10,
+    paddingVertical: 10,
+    gap: 8,
   },
   slotTileActive: {
     backgroundColor: colors.blue,
@@ -1109,6 +1129,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   slotTime: {
+    flexShrink: 1,
     color: colors.navy,
     fontFamily: 'Manrope_700Bold',
     fontSize: 14,
