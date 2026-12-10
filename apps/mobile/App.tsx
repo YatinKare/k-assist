@@ -3,7 +3,7 @@ import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, View } from 'rea
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
-import { CalendarCheck, Compass, Globe2, MapPin } from 'lucide-react-native';
+import { CalendarCheck, ChevronDown, Compass, Globe2, MapPin } from 'lucide-react-native';
 import {
   useFonts,
   Manrope_400Regular,
@@ -14,6 +14,7 @@ import {
 } from '@expo-google-fonts/manrope';
 import { colors, onboardingProfile } from './src/data';
 import { cancelBooking, fetchCatalog, fetchMyBookings } from './src/lib/bookingApi';
+import { CurrencyPickerOverlay, CurrencyProvider, useCurrency } from './src/lib/currency';
 import { isSupabaseConfigured } from './src/lib/supabase';
 import type {
   AppTab,
@@ -33,6 +34,7 @@ const MISSING_SUPABASE_MESSAGE =
 
 function Shell() {
   const insets = useSafeAreaInsets();
+  const { currency, pickerVisible, openPicker, closePicker } = useCurrency();
   const [activeTab, setActiveTab] = useState<AppTab>('services');
 
   const [services, setServices] = useState<ServiceItem[]>([]);
@@ -171,12 +173,14 @@ function Shell() {
   );
 
   const handleModalRequestClose = useCallback(() => {
-    if (bookingOffering) {
+    if (pickerVisible) {
+      closePicker();
+    } else if (bookingOffering) {
       setBookingOffering(null);
     } else {
       closeProfile();
     }
-  }, [bookingOffering, closeProfile]);
+  }, [pickerVisible, closePicker, bookingOffering, closeProfile]);
 
   if (!fontsLoaded && !fontError) {
     return (
@@ -198,22 +202,37 @@ function Shell() {
             K-Assist<Text style={styles.wordmarkDot}>.</Text>
           </Text>
         </View>
-        <View
-          accessible
-          style={styles.contextPill}
-          accessibilityLabel={`${onboardingProfile.city}. Your onboarding language: ${onboardingProfile.language}`}
-        >
-          <MapPin size={14} color={colors.blue} strokeWidth={2.2} />
-          <Text style={styles.cityText}>{onboardingProfile.city}</Text>
-          <View style={styles.contextDivider} />
-          <Globe2 size={14} color={colors.blue} strokeWidth={2} />
-          <Text style={styles.languageText}>{onboardingProfile.language}</Text>
+        <View style={styles.headerRight}>
+          <View
+            accessible
+            style={styles.contextPill}
+            accessibilityLabel={`${onboardingProfile.city}. Your onboarding language: ${onboardingProfile.language}`}
+          >
+            <MapPin size={13} color={colors.blue} strokeWidth={2.2} />
+            <Text style={styles.cityText}>{onboardingProfile.city}</Text>
+            <View style={styles.contextDivider} />
+            <Globe2 size={13} color={colors.blue} strokeWidth={2} />
+            <Text style={styles.languageText}>{onboardingProfile.language}</Text>
+          </View>
+          <Pressable
+            testID="currency-selector-button"
+            accessibilityRole="button"
+            accessibilityLabel={`Home currency: ${currency}. Tap to change`}
+            onPress={() => {
+              void Haptics.selectionAsync();
+              openPicker();
+            }}
+            style={({ pressed }) => [styles.currencyPill, pressed && styles.tabPressed]}
+          >
+            <Text style={styles.currencyText}>{currency}</Text>
+            <ChevronDown size={12} color={colors.muted} strokeWidth={2.2} />
+          </Pressable>
         </View>
       </View>
       <View
         style={styles.content}
-        accessibilityElementsHidden={!!profile}
-        importantForAccessibility={profile ? 'no-hide-descendants' : 'auto'}
+        accessibilityElementsHidden={!!profile || pickerVisible}
+        importantForAccessibility={profile || pickerVisible ? 'no-hide-descendants' : 'auto'}
       >
         {activeTab === 'services' ? (
           <ServicesHome
@@ -239,8 +258,8 @@ function Shell() {
       </View>
       <View
         accessibilityRole="tablist"
-        accessibilityElementsHidden={!!profile}
-        importantForAccessibility={profile ? 'no-hide-descendants' : 'auto'}
+        accessibilityElementsHidden={!!profile || pickerVisible}
+        importantForAccessibility={profile || pickerVisible ? 'no-hide-descendants' : 'auto'}
         style={[styles.tabBar, { paddingBottom: Math.max(insets.bottom, 12) }]}
       >
         <Pressable
@@ -302,24 +321,32 @@ function Shell() {
           animationType="none"
           onRequestClose={handleModalRequestClose}
         >
-          <Profile
-            helper={profile.helper}
-            initialServiceId={profile.service.id}
-            onClose={closeProfile}
-            onReserve={setBookingOffering}
-          />
-          {bookingOffering && (
-            <BookingFlow
+          <View
+            style={StyleSheet.absoluteFill}
+            accessibilityElementsHidden={pickerVisible}
+            importantForAccessibility={pickerVisible ? 'no-hide-descendants' : 'auto'}
+          >
+            <Profile
               helper={profile.helper}
-              offering={bookingOffering}
-              onBackToProfile={() => setBookingOffering(null)}
-              onBookingCreated={handleBookingCreated}
-              onViewBookings={handleViewBookings}
-              onDoneToServices={handleDoneToServices}
+              initialServiceId={profile.service.id}
+              onClose={closeProfile}
+              onReserve={setBookingOffering}
             />
-          )}
+            {bookingOffering && (
+              <BookingFlow
+                helper={profile.helper}
+                offering={bookingOffering}
+                onBackToProfile={() => setBookingOffering(null)}
+                onBookingCreated={handleBookingCreated}
+                onViewBookings={handleViewBookings}
+                onDoneToServices={handleDoneToServices}
+              />
+            )}
+          </View>
+          <CurrencyPickerOverlay />
         </Modal>
       )}
+      {!profile && <CurrencyPickerOverlay />}
     </View>
   );
 }
@@ -327,7 +354,9 @@ function Shell() {
 export default function App() {
   return (
     <SafeAreaProvider>
-      <Shell />
+      <CurrencyProvider>
+        <Shell />
+      </CurrencyProvider>
     </SafeAreaProvider>
   );
 }
@@ -356,16 +385,37 @@ const styles = StyleSheet.create({
   markText: { fontFamily: 'Manrope_800ExtraBold', color: colors.white, fontSize: 18 },
   wordmark: { fontFamily: 'Manrope_800ExtraBold', fontSize: 20, color: colors.navy, letterSpacing: -0.7 },
   wordmarkDot: { color: colors.blue },
+  headerRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
   contextPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 6,
     backgroundColor: colors.white,
     borderWidth: 1,
     borderColor: '#E8ECF2',
-    paddingHorizontal: 12,
-    paddingVertical: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
     borderRadius: 999,
+  },
+  currencyPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    backgroundColor: colors.white,
+    borderWidth: 1,
+    borderColor: '#E8ECF2',
+    paddingHorizontal: 9,
+    paddingVertical: 7,
+    borderRadius: 999,
+  },
+  currencyText: {
+    fontFamily: 'Manrope_700Bold',
+    color: colors.navy,
+    fontSize: 12,
   },
   cityText: { fontFamily: 'Manrope_700Bold', color: colors.navy, fontSize: 12 },
   contextDivider: { width: 1, height: 12, backgroundColor: colors.line },

@@ -5,7 +5,8 @@ import * as Haptics from 'expo-haptics';
 import { ArrowLeft, ArrowUpRight, Check, Circle, Globe2, Heart, MapPin, MessageCircle } from 'lucide-react-native';
 import { GlassView } from 'expo-glass-effect';
 import { colors } from './data';
-import { formatKrw } from './lib/format';
+import { useCurrency } from './lib/currency';
+import { formatApproxHomeCurrency, formatKrw } from './lib/format';
 import type { HelperOffering, HelperProfile } from './types';
 import { ServiceIcon } from './ui';
 import { useReducedMotion } from './useReducedMotion';
@@ -24,6 +25,7 @@ export default function Profile({
   onReserve,
 }: ProfileProps) {
   const insets = useSafeAreaInsets();
+  const { currency, openPicker } = useCurrency();
   const reducedMotion = useReducedMotion();
   const progress = useRef(new Animated.Value(reducedMotion ? 1 : 0)).current;
   const scrollY = useRef(new Animated.Value(0)).current;
@@ -39,6 +41,12 @@ export default function Profile({
   });
   const selectedOffering =
     helper.offerings.find(o => o.id === selectedOfferingId) ?? helper.offerings[0];
+  const activePriceKrw = selectedOffering?.priceKrw ?? helper.hourlyRateKrw;
+  const approxActivePrice = formatApproxHomeCurrency(activePriceKrw, currency);
+  const durationLabel =
+    selectedOffering && selectedOffering.durationMinutes !== 60
+      ? `${selectedOffering.durationMinutes} min`
+      : 'per hour';
   useEffect(() => {
     AccessibilityInfo.announceForAccessibility(`${helper.name}, helper profile`);
     if (closing.current) return;
@@ -129,12 +137,13 @@ export default function Profile({
           <View style={styles.servicesCard}>
             {helper.offerings.map((offering, index) => {
               const isSelected = selectedOffering?.id === offering.id;
+              const approxOffering = formatApproxHomeCurrency(offering.priceKrw, currency);
               return (
                 <Pressable
                   key={offering.id}
                   accessibilityRole="button"
                   accessibilityState={{ selected: isSelected }}
-                  accessibilityLabel={`${offering.serviceName}, ${formatKrw(offering.priceKrw)}`}
+                  accessibilityLabel={`${offering.serviceName}, ${formatKrw(offering.priceKrw)}${approxOffering ? `, ${approxOffering}` : ''}`}
                   onPress={() => {
                     if (offering.id !== selectedOffering?.id) {
                       void Haptics.selectionAsync();
@@ -159,9 +168,14 @@ export default function Profile({
                     <Text style={styles.serviceDescription}>{offering.serviceDescription}</Text>
                   </View>
                   <View style={styles.offeringRight}>
-                    <Text style={[styles.offeringPrice, isSelected && styles.offeringPriceSelected]}>
-                      {formatKrw(offering.priceKrw)}
-                    </Text>
+                    <View style={styles.offeringPriceWrap}>
+                      <Text style={[styles.offeringPrice, isSelected && styles.offeringPriceSelected]}>
+                        {formatKrw(offering.priceKrw)}
+                      </Text>
+                      {approxOffering ? (
+                        <Text style={styles.offeringApprox}>{approxOffering}</Text>
+                      ) : null}
+                    </View>
                     {isSelected ? (
                       <View style={styles.checkBadge}>
                         <Check size={12} color={colors.white} strokeWidth={2.5} />
@@ -198,16 +212,24 @@ export default function Profile({
         </GlassView>
       </View>
       <Animated.View style={[styles.bottom, { paddingBottom: Math.max(insets.bottom, 16), opacity: progress }]}>
-        <View style={styles.rate}>
+        <Pressable
+          testID="profile-currency-button"
+          accessibilityRole="button"
+          accessibilityLabel={`Price ${formatKrw(activePriceKrw)}${approxActivePrice ? `, ${approxActivePrice}` : ''}. Tap to change currency`}
+          onPress={() => {
+            void Haptics.selectionAsync();
+            openPicker();
+          }}
+          style={({ pressed }) => [styles.rate, pressed && styles.ratePressed]}
+        >
           <Text style={styles.rateValue}>
             {selectedOffering ? formatKrw(selectedOffering.priceKrw) : helper.rate}
           </Text>
-          <Text style={styles.rateUnit}>
-            {selectedOffering && selectedOffering.durationMinutes !== 60
-              ? `${selectedOffering.durationMinutes} min`
-              : 'per hour'}
+          <Text style={styles.rateUnit} numberOfLines={1}>
+            {approxActivePrice ? `${approxActivePrice} · ` : ''}
+            {durationLabel}
           </Text>
-        </View>
+        </Pressable>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Contact helper"
@@ -260,8 +282,10 @@ const styles = StyleSheet.create({
   serviceName: { color: colors.navy, fontFamily: 'Manrope_700Bold', fontSize: 14, lineHeight: 19 },
   serviceDescription: { color: colors.muted, fontFamily: 'Manrope_400Regular', fontSize: 12, lineHeight: 16, marginTop: 4 },
   offeringRight: { alignItems: 'flex-end', gap: 4 },
+  offeringPriceWrap: { alignItems: 'flex-end' },
   offeringPrice: { color: colors.navy, fontFamily: 'Manrope_700Bold', fontSize: 12 },
   offeringPriceSelected: { color: colors.blue },
+  offeringApprox: { color: colors.muted, fontFamily: 'Manrope_500Medium', fontSize: 11, lineHeight: 14 },
   checkBadge: { width: 20, height: 20, borderRadius: 10, backgroundColor: colors.blue, alignItems: 'center', justifyContent: 'center' },
   topActions: { position: 'absolute', left: 20 },
   closeGlass: { borderRadius: 20, overflow: 'hidden', backgroundColor: '#FFFFFF30' },
@@ -269,7 +293,8 @@ const styles = StyleSheet.create({
   scrolledHeader: { position: 'absolute', top: 0, left: 0, right: 0, backgroundColor: colors.cream, borderBottomWidth: 1, borderBottomColor: colors.line, paddingHorizontal: 72, justifyContent: 'center', alignItems: 'center' },
   headerName: { color: colors.navy, fontFamily: 'Manrope_700Bold', fontSize: 15, lineHeight: 20 },
   bottom: { position: 'absolute', bottom: 0, left: 0, right: 0, backgroundColor: '#F7F6F2FA', borderTopWidth: 1, borderTopColor: colors.line, flexDirection: 'row', alignItems: 'center', paddingTop: 12, paddingHorizontal: 20, gap: 12 },
-  rate: { marginRight: 'auto' },
+  rate: { marginRight: 'auto', flexShrink: 1 },
+  ratePressed: { opacity: 0.72 },
   rateValue: { color: colors.navy, fontFamily: 'Manrope_800ExtraBold', fontSize: 18 },
   rateUnit: { color: colors.muted, fontFamily: 'Manrope_400Regular', fontSize: 11, marginTop: 2 },
   contact: { width: 48, height: 48, borderRadius: 16, backgroundColor: colors.white, borderWidth: 1, borderColor: '#D6DFEF', alignItems: 'center', justifyContent: 'center' },

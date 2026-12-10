@@ -28,13 +28,16 @@ import {
   type MeetingMode,
 } from './lib/bookingApi';
 import {
+  formatApproxHomeCurrency,
   formatKrw,
+  formatKrwWithHome,
   formatKstDateChip,
   formatKstFullDate,
   formatKstTimeRange,
   formatKstTimeShort,
   formatMeetingMode,
 } from './lib/format';
+import { useCurrency } from './lib/currency';
 import { ServiceIcon } from './ui';
 
 export type BookingFlowProps = {
@@ -63,6 +66,7 @@ export default function BookingFlow({
   onDoneToServices,
 }: BookingFlowProps) {
   const insets = useSafeAreaInsets();
+  const { currency } = useCurrency();
   const mountedRef = useRef(true);
   const meetingLocationInputRef = useRef<TextInput>(null);
 
@@ -168,6 +172,7 @@ export default function BookingFlow({
   );
 
   const helperFirstName = helper.name.split(' ')[0] || helper.name;
+  const approxOfferingPrice = formatApproxHomeCurrency(offering.priceKrw, currency);
 
   const handleSelectDate = (dateKey: string) => {
     if (dateKey === selectedDateKey) return;
@@ -251,6 +256,10 @@ export default function BookingFlow({
   };
 
   if (step === 'confirmed' && confirmedBooking) {
+    const approxConfirmedPrice = formatApproxHomeCurrency(
+      confirmedBooking.quotedPriceKrw,
+      currency,
+    );
     return (
       <View style={styles.screen} accessibilityViewIsModal>
         <ScrollView
@@ -322,9 +331,14 @@ export default function BookingFlow({
             ) : null}
             <View style={[styles.detailRow, styles.detailRowLast]}>
               <Text style={styles.detailLabel}>Amount</Text>
-              <Text style={styles.detailValueStrong}>
-                {formatKrw(confirmedBooking.quotedPriceKrw)}
-              </Text>
+              <View style={styles.priceStackRight}>
+                <Text style={styles.detailValueStrong}>
+                  {formatKrw(confirmedBooking.quotedPriceKrw)}
+                </Text>
+                {approxConfirmedPrice ? (
+                  <Text style={styles.detailApprox}>{approxConfirmedPrice}</Text>
+                ) : null}
+              </View>
             </View>
           </View>
 
@@ -351,9 +365,14 @@ export default function BookingFlow({
             </View>
             <View style={[styles.detailRow, styles.detailRowLast]}>
               <Text style={styles.detailLabel}>Amount</Text>
-              <Text style={styles.detailValueStrong}>
-                {formatKrw(confirmedBooking.quotedPriceKrw)}
-              </Text>
+              <View style={styles.priceStackRight}>
+                <Text style={styles.detailValueStrong}>
+                  {formatKrw(confirmedBooking.quotedPriceKrw)}
+                </Text>
+                {approxConfirmedPrice ? (
+                  <Text style={styles.detailApprox}>{approxConfirmedPrice}</Text>
+                ) : null}
+              </View>
             </View>
             <View style={styles.memoHighlight}>
               <Text style={styles.memoLabel}>Transfer memo</Text>
@@ -494,7 +513,12 @@ export default function BookingFlow({
               </View>
               <View style={[styles.detailRow, styles.detailRowLast]}>
                 <Text style={styles.detailLabel}>Total</Text>
-                <Text style={styles.detailValueStrong}>{formatKrw(offering.priceKrw)}</Text>
+                <View style={styles.priceStackRight}>
+                  <Text style={styles.detailValueStrong}>{formatKrw(offering.priceKrw)}</Text>
+                  {approxOfferingPrice ? (
+                    <Text style={styles.detailApprox}>{approxOfferingPrice}</Text>
+                  ) : null}
+                </View>
               </View>
             </View>
 
@@ -618,7 +642,12 @@ export default function BookingFlow({
             ]}
           >
             <View style={styles.bottomLeft}>
-              <Text style={styles.bottomPrice}>{formatKrw(offering.priceKrw)}</Text>
+              <Text style={styles.bottomPrice} numberOfLines={1}>
+                {formatKrw(offering.priceKrw)}
+                {approxOfferingPrice ? (
+                  <Text style={styles.bottomPriceApprox}> {approxOfferingPrice}</Text>
+                ) : null}
+              </Text>
               <Text style={styles.bottomSubtext} numberOfLines={1}>
                 Bank transfer · Pending
               </Text>
@@ -691,7 +720,7 @@ export default function BookingFlow({
               {offering.serviceName}
             </Text>
             <Text style={styles.summaryMeta}>
-              {offering.durationMinutes} min · {formatKrw(offering.priceKrw)}
+              {offering.durationMinutes} min · {formatKrwWithHome(offering.priceKrw, currency)}
             </Text>
           </View>
         </View>
@@ -868,7 +897,12 @@ export default function BookingFlow({
                 )}`
               : 'Pick a time slot'}
           </Text>
-          <Text style={styles.bottomPrice}>{formatKrw(offering.priceKrw)}</Text>
+          <Text style={styles.bottomPrice} numberOfLines={1}>
+            {formatKrw(offering.priceKrw)}
+            {approxOfferingPrice ? (
+              <Text style={styles.bottomPriceApprox}> {approxOfferingPrice}</Text>
+            ) : null}
+          </Text>
         </View>
         <Pressable
           accessibilityRole="button"
@@ -1527,6 +1561,21 @@ const styles = StyleSheet.create({
     fontFamily: 'Manrope_800ExtraBold',
     fontSize: 18,
     lineHeight: 22,
+  },
+  bottomPriceApprox: {
+    color: colors.muted,
+    fontFamily: 'Manrope_500Medium',
+    fontSize: 12,
+  },
+  priceStackRight: {
+    alignItems: 'flex-end',
+  },
+  detailApprox: {
+    color: colors.muted,
+    fontFamily: 'Manrope_500Medium',
+    fontSize: 11,
+    lineHeight: 15,
+    marginTop: 1,
   },
   bottomSubtext: {
     color: colors.muted,
