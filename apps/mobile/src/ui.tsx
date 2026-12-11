@@ -1,10 +1,11 @@
 import { Image, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { ArrowUpRight, FileText, GraduationCap, House, Landmark, MapPin, ShoppingBag, Smartphone } from 'lucide-react-native';
 import { Badge, TouchableRipple } from 'react-native-paper';
-import { colors, onboardingProfile } from './data';
+import { colors } from './data';
 import { useCurrency } from './lib/currency';
 import { formatApproxHomeCurrency } from './lib/format';
 import { LiquidGlassSurface } from './lib/liquidGlass';
+import { useOnboarding } from './lib/onboarding';
 import type { HelperProfile } from './types';
 
 export function ServiceIcon({ name, size = 22, color = colors.blue }: {name: string; size?: number; color?: string}) {
@@ -23,6 +24,10 @@ export function HelperCard({
 }) {
   const { width } = useWindowDimensions();
   const { currency } = useCurrency();
+  const { language } = useOnboarding();
+  const displayLanguage = helper.languages.find(
+    lang => lang.toLowerCase() === language.trim().toLowerCase(),
+  ) ?? helper.languages[0] ?? language;
   const approxRate = formatApproxHomeCurrency(helper.hourlyRateKrw, currency);
   const isRow = variant === 'row';
   const isFeature = variant === 'feature';
@@ -36,7 +41,7 @@ export function HelperCard({
       accessibilityValue={{ text: [
         `${helper.rate} per hour`,
         approxRate && `${approxRate} per hour`,
-        `${onboardingProfile.language}, ${helper.country}`,
+        `${displayLanguage}, ${helper.country}`,
         `${helper.area}, Busan`,
         helper.availability,
       ].filter(Boolean).join('. ') }}
@@ -82,7 +87,7 @@ export function HelperCard({
               <ArrowUpRight size={17} color={colors.blue} />
             </View>
             <Text style={styles.language}>
-              {onboardingProfile.language} · {helper.country}
+              {displayLanguage} · {helper.country}
             </Text>
             <View style={styles.areaRow}>
               <MapPin size={12} color={colors.muted} />

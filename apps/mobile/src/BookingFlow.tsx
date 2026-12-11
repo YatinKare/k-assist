@@ -65,7 +65,9 @@ import type { BookingSession } from './lib/supabase';
 export type BookingFlowProps = {
   helper: HelperProfile;
   offering: HelperOffering;
-  session: BookingSession;
+  session: BookingSession | null;
+  resumeSubmitToken?: number;
+  onRequireAuth: () => void;
   onBackToProfile: () => void;
   onBookingCreated: (booking: BookingRecord) => void;
   onViewBookings: () => void;
@@ -189,6 +191,8 @@ export default function BookingFlow({
   helper,
   offering,
   session,
+  resumeSubmitToken = 0,
+  onRequireAuth,
   onBackToProfile,
   onBookingCreated,
   onViewBookings,
@@ -198,6 +202,7 @@ export default function BookingFlow({
   const { currency } = useCurrency();
   const mountedRef = useRef(true);
   const meetingLocationInputRef = useRef<TextInput>(null);
+  const handledResumeTokenRef = useRef(resumeSubmitToken);
 
   const [step, setStep] = useState<Step>('slot');
   const [slots, setSlots] = useState<AvailabilitySlot[]>([]);
@@ -394,6 +399,10 @@ export default function BookingFlow({
       return;
     }
     setMeetingLocationError(null);
+    if (!session || session.isAnonymous || session.signal.aborted) {
+      onRequireAuth();
+      return;
+    }
     setSubmitting(true);
     setSubmitError(null);
     try {
@@ -433,6 +442,22 @@ export default function BookingFlow({
     }
   };
 
+  const submitBookingRef = useRef(handleSubmitBooking);
+  submitBookingRef.current = handleSubmitBooking;
+
+  useEffect(() => {
+    if (
+      resumeSubmitToken > handledResumeTokenRef.current &&
+      session &&
+      !session.isAnonymous &&
+      !session.signal.aborted &&
+      step === 'confirm'
+    ) {
+      handledResumeTokenRef.current = resumeSubmitToken;
+      void submitBookingRef.current();
+    }
+  }, [resumeSubmitToken, session, step]);
+
   const handlePickAnotherTime = () => {
     setSubmitError(null);
     setMeetingLocationError(null);
@@ -468,7 +493,7 @@ export default function BookingFlow({
             <Text style={styles.heroSubtitle}>
               Your booking is saved. Send the bank transfer below to complete payment.
             </Text>
-            {!session.isAnonymous && session.email?.trim() && emailConfirmation !== 'idle' ? (
+            {session && !session.isAnonymous && session.email?.trim() && emailConfirmation !== 'idle' ? (
               <View
                 testID="booking-email-confirmation-notice"
                 style={[

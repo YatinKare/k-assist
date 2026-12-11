@@ -4,7 +4,7 @@ import type { Session } from '@supabase/supabase-js';
 import { getSupabaseClient, supabase, type BookingSession } from './lib/supabase';
 
 export type EmailAuthMode = 'sign-in' | 'sign-up';
-export type PendingAuthAction = EmailAuthMode | 'sign-out' | 'guest' | null;
+export type PendingAuthAction = EmailAuthMode | 'sign-out' | null;
 type AuthState = {
   session: Session | null | undefined;
   bookingSession: BookingSession | null;
@@ -21,13 +21,14 @@ export function useAuthSession() {
   const bookingController = useRef<AbortController | null>(null);
 
   const publish = useCallback((session: AuthState['session'], pending: PendingAuthAction) => {
-    const user = pending === null || pending === 'guest' ? session?.user : undefined;
-    const userEmail = user ? (user.is_anonymous ? null : (user.email ?? null)) : null;
+    const rawUser = pending === null ? session?.user : undefined;
+    const user = rawUser && !rawUser.is_anonymous ? rawUser : undefined;
+    const userEmail = user ? (user.email ?? null) : null;
     let bookingSession = current.current.bookingSession;
 
     if (bookingSession && (
       bookingSession.userId !== user?.id ||
-      bookingSession.isAnonymous !== !!user?.is_anonymous ||
+      bookingSession.isAnonymous !== false ||
       (bookingSession.email ?? null) !== userEmail
     )) {
       bookingController.current?.abort();
@@ -40,7 +41,7 @@ export function useAuthSession() {
       bookingController.current = controller;
       bookingSession = {
         userId: user.id,
-        isAnonymous: !!user.is_anonymous,
+        isAnonymous: false,
         email: userEmail,
         signal: controller.signal,
       };
@@ -92,33 +93,6 @@ export function useAuthSession() {
     };
   }, [publish]);
 
-  const startBookingSession = useCallback(async (): Promise<BookingSession> => {
-    const { bookingSession, pending, session } = current.current;
-    if (bookingSession) return bookingSession;
-    if (pending) throw new Error('Wait for the current sign-in request to finish.');
-
-    const { auth } = getSupabaseClient();
-    publish(session, 'guest');
-    try {
-      // The reservation screen can open before the saved session has loaded.
-      const saved = await auth.getSession();
-      if (saved.error) throw saved.error;
-      if (current.current.session === undefined && saved.data.session) {
-        publish(saved.data.session, 'guest');
-      }
-      if (!current.current.bookingSession) {
-        const guest = await auth.signInAnonymously();
-        if (guest.error) throw guest.error;
-      }
-
-      const active = current.current.bookingSession;
-      if (!active) throw new Error('Could not start a guest session. Please try again.');
-      return active;
-    } finally {
-      publish(current.current.session, null);
-    }
-  }, [publish]);
-
   const authenticate = useCallback(async (
     action: EmailAuthMode,
     email: string,
@@ -155,5 +129,5 @@ export function useAuthSession() {
     }
   }, [publish]);
 
-  return { ...state, authenticate, signOut, startBookingSession };
+  return { ...state, authenticate, signOut };
 }
