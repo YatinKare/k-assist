@@ -31,6 +31,7 @@ import HelperModeScreen from './src/HelperModeScreen';
 import MyBookingsScreen from './src/MyBookingsScreen';
 import Profile from './src/Profile';
 import BookingFlow from './src/BookingFlow';
+import DirectMessageScreen from './src/DirectMessageScreen';
 import AccountScreen from './src/AccountScreen';
 import { useAuthSession } from './src/useAuthSession';
 import { useBookings } from './src/useBookings';
@@ -85,6 +86,7 @@ function Shell() {
   const [catalogError, setCatalogError] = useState<string | null>(null);
 
   const [profile, setProfile] = useState<OpenProfile | null>(null);
+  const [dmOpen, setDmOpen] = useState(false);
   const profileOpenRef = useRef<OpenProfile | null>(null);
   const reservingProfile = useRef<OpenProfile | null>(null);
   const [reservation, setReservation] = useState<{
@@ -131,6 +133,7 @@ function Shell() {
 
   const closeProfile = useCallback(() => {
     profileOpenRef.current = null;
+    setDmOpen(false);
     setReservation(null);
     setProfile(null);
   }, []);
@@ -151,6 +154,7 @@ function Shell() {
     try {
       const bookingSession = await startBookingSession();
       if (profileOpenRef.current === opened && !bookingSession.signal.aborted) {
+        setDmOpen(false);
         setReservation({ offering, session: bookingSession });
       }
     } catch (error) {
@@ -195,6 +199,11 @@ function Shell() {
     setActiveTab('services');
   }, [closeProfile]);
 
+  const handleGoToSignInFromDm = useCallback(() => {
+    closeProfile();
+    setActiveTab('account');
+  }, [closeProfile]);
+
   const handleModalRequestClose = useCallback(() => {
     if (Platform.OS === 'ios') {
       // A protected page sheet also sends this event when a swipe is blocked.
@@ -206,10 +215,12 @@ function Shell() {
       closePicker();
     } else if (activeReservation) {
       setReservation(null);
+    } else if (dmOpen) {
+      setDmOpen(false);
     } else {
       closeProfile();
     }
-  }, [pickerVisible, closePicker, activeReservation, closeProfile]);
+  }, [pickerVisible, closePicker, activeReservation, dmOpen, closeProfile]);
 
   const overlayVisible = !!profile || pickerVisible;
 
@@ -476,7 +487,7 @@ function Shell() {
           visible
           animationType={reducedMotion ? 'none' : 'slide'}
           presentationStyle="pageSheet"
-          allowSwipeDismissal={!activeReservation && !pickerVisible}
+          allowSwipeDismissal={!activeReservation && !dmOpen && !pickerVisible}
           statusBarTranslucent
           navigationBarTranslucent
           onRequestClose={handleModalRequestClose}
@@ -489,9 +500,11 @@ function Shell() {
             >
               <View
                 style={styles.profileViewport}
-                pointerEvents={activeReservation ? 'none' : 'auto'}
-                accessibilityElementsHidden={!!activeReservation}
-                importantForAccessibility={activeReservation ? 'no-hide-descendants' : 'auto'}
+                pointerEvents={activeReservation || dmOpen ? 'none' : 'auto'}
+                accessibilityElementsHidden={!!activeReservation || dmOpen}
+                importantForAccessibility={
+                  activeReservation || dmOpen ? 'no-hide-descendants' : 'auto'
+                }
               >
                 <Profile
                   helper={profile.helper}
@@ -499,8 +512,19 @@ function Shell() {
                   onClose={closeProfile}
                   reserving={pending === 'guest'}
                   onReserve={offering => void handleReserve(offering)}
+                  onMessage={() => setDmOpen(true)}
                 />
               </View>
+              {dmOpen && !activeReservation && (
+                <DirectMessageScreen
+                  helper={profile.helper}
+                  session={bookingSession}
+                  signedIn={!!signedInUser}
+                  authLoading={session === undefined || pending !== null}
+                  onBackToProfile={() => setDmOpen(false)}
+                  onGoToSignIn={handleGoToSignInFromDm}
+                />
+              )}
               {activeReservation && (
                 <BookingFlow
                   helper={profile.helper}
