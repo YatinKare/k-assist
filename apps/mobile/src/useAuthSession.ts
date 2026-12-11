@@ -4,7 +4,7 @@ import type { Session } from '@supabase/supabase-js';
 import { getSupabaseClient, supabase, type BookingSession } from './lib/supabase';
 
 export type EmailAuthMode = 'sign-in' | 'sign-up';
-export type PendingAuthAction = EmailAuthMode | 'sign-out' | 'guest' | null;
+export type PendingAuthAction = EmailAuthMode | 'verify-email' | 'resend-email' | 'sign-out' | 'guest' | null;
 type AuthState = {
   session: Session | null | undefined;
   bookingSession: BookingSession | null;
@@ -21,7 +21,8 @@ export function useAuthSession() {
   const bookingController = useRef<AbortController | null>(null);
 
   const publish = useCallback((session: AuthState['session'], pending: PendingAuthAction) => {
-    const user = pending === null || pending === 'guest' ? session?.user : undefined;
+    const keepsSession = pending === null || pending === 'guest' || pending === 'resend-email';
+    const user = keepsSession ? session?.user : undefined;
     const userEmail = user ? (user.is_anonymous ? null : (user.email ?? null)) : null;
     let bookingSession = current.current.bookingSession;
 
@@ -134,8 +135,41 @@ export function useAuthSession() {
       const { data, error } = action === 'sign-in'
         ? await auth.signInWithPassword(credentials)
         : await auth.signUp(credentials);
+      if (error?.code === 'email_not_confirmed' && action === 'sign-in') return false;
       if (error) throw error;
       return data.session !== null;
+    } finally {
+      publish(current.current.session, null);
+    }
+  }, [publish]);
+
+  const confirmEmail = useCallback(async (email: string, code: string) => {
+    const { pending, session } = current.current;
+    if (pending || session === undefined) throw new Error('Please wait and try again.');
+
+    const { auth } = getSupabaseClient();
+    publish(session, 'verify-email');
+    try {
+      const { data, error } = await auth.verifyOtp({ email, token: code, type: 'email' });
+      if (error?.code === 'otp_expired') {
+        throw new Error('This code is incorrect or has expired. Check it or request a new one.');
+      }
+      if (error) throw error;
+      return data.session !== null;
+    } finally {
+      publish(current.current.session, null);
+    }
+  }, [publish]);
+
+  const resendConfirmation = useCallback(async (email: string) => {
+    const { pending, session } = current.current;
+    if (pending || session === undefined) throw new Error('Please wait and try again.');
+
+    const { auth } = getSupabaseClient();
+    publish(session, 'resend-email');
+    try {
+      const { error } = await auth.resend({ type: 'signup', email });
+      if (error) throw error;
     } finally {
       publish(current.current.session, null);
     }
@@ -155,5 +189,5 @@ export function useAuthSession() {
     }
   }, [publish]);
 
-  return { ...state, authenticate, signOut, startBookingSession };
+  return { ...state, authenticate, confirmEmail, resendConfirmation, signOut, startBookingSession };
 }

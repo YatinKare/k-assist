@@ -355,6 +355,8 @@ function Shell() {
             pending={pending}
             configured={isSupabaseConfigured}
             onAuthenticate={auth.authenticate}
+            onConfirmEmail={auth.confirmEmail}
+            onResendConfirmation={auth.resendConfirmation}
             onSignOut={auth.signOut}
           />
         )}
