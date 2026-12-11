@@ -44,7 +44,7 @@ class Http:
                 raise Failure('Network request failed; outcome may be uncertain for this operation') from e
             if safe_retry and code in (429,500,502,503,504) and attempt<self.retries:
                 time.sleep(min(2**attempt,8)); continue
-            raise Failure('API request failed (%s): %s' % (code, public_errors(data)))
+            raise Failure('API request failed (%s %s -> %s): %s' % (method.upper(), path.split('?',1)[0], code, public_errors(data)))
         raise Failure('API request retries exhausted')
 
 def public_errors(data):
@@ -241,10 +241,17 @@ def distribution(asc,gh,m,wait_seconds=1800):
             asc.patch('/betaBuildLocalizations/'+en['id'],{'data':{'type':'betaBuildLocalizations','id':en['id'],'attributes':{'whatsNew':m['notes']}}})
     else: asc.post('/betaBuildLocalizations',locdata)
     # Internal testers should be ready before external setup/review can fail.
-    group=asc.get('/betaGroups/'+INTERNAL_GROUP).get('data',{})
+    internal_group_id=INTERNAL_GROUP
+    group_res=asc.http.request('GET','/betaGroups/'+internal_group_id,accepted=(200,404))
+    group=group_res.get('data') if isinstance(group_res,dict) and isinstance(group_res.get('data'),dict) else None
+    if not group:
+        app_groups=asc.get('/apps/'+APP_ID+'/betaGroups?limit=200').get('data',[])
+        group=next((g for g in app_groups if g.get('attributes',{}).get('isInternalGroup') is True),None)
+        if not group:raise Failure('No internal beta group found for app in App Store Connect')
+        internal_group_id=group['id']
     if group.get('attributes',{}).get('isInternalGroup') is not True:raise Failure('Configured internal beta group has unexpected type')
-    linked=asc.get('/betaGroups/'+INTERNAL_GROUP+'/builds?limit=200&fields%5Bbuilds%5D=version').get('data',[])
-    if not any(x.get('id')==bid for x in linked):asc.post('/builds/'+bid+'/relationships/betaGroups',{'data':[{'type':'betaGroups','id':INTERNAL_GROUP}]})
+    linked=asc.get('/betaGroups/'+internal_group_id+'/builds?limit=200&fields%5Bbuilds%5D=version').get('data',[])
+    if not any(x.get('id')==bid for x in linked):asc.post('/builds/'+bid+'/relationships/betaGroups',{'data':[{'type':'betaGroups','id':internal_group_id}]})
     detail=asc.get('/builds/'+bid+'/buildBetaDetail').get('data',{})
     detail_id=detail.get('id'); attrs=detail.get('attributes',{})
     if not detail_id:raise Failure('buildBetaDetail missing; cannot verify internal TestFlight readiness')
