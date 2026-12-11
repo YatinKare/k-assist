@@ -24,10 +24,11 @@ export function HelperCard({
 }) {
   const { width } = useWindowDimensions();
   const { currency } = useCurrency();
-  const { language } = useOnboarding();
+  const { languages } = useOnboarding();
+  const normalizedLangs = new Set(languages.map(item => item.trim().toLowerCase()));
   const displayLanguage = helper.languages.find(
-    lang => lang.toLowerCase() === language.trim().toLowerCase(),
-  ) ?? helper.languages[0] ?? language;
+    lang => normalizedLangs.has(lang.toLowerCase()),
+  ) ?? helper.languages[0] ?? languages[0] ?? 'English';
   const approxRate = formatApproxHomeCurrency(helper.hourlyRateKrw, currency);
   const isRow = variant === 'row';
   const isFeature = variant === 'feature';

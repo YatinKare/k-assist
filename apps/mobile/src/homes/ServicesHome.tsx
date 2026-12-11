@@ -18,7 +18,7 @@ export default function ServicesHome({
   onOpen,
 }: HomeProps) {
   const { fontScale } = useWindowDimensions();
-  const { language, nationality } = useOnboarding();
+  const { languages, nationalities } = useOnboarding();
   const columns = fontScale >= 1.5 ? 1 : 2;
   const [selectedServiceId, setSelectedServiceId] = useState<string | null>(
     services[0]?.id ?? null,
@@ -44,20 +44,22 @@ export default function ServicesHome({
 
   const people = useMemo(() => {
     if (!selected) return [];
-    const normalizedLang = language.trim().toLowerCase();
-    const normalizedNationality = nationality.trim().toLowerCase();
+    const normalizedLangs = new Set(languages.map(item => item.trim().toLowerCase()));
+    const normalizedNationalities = new Set(
+      nationalities.map(item => item.trim().toLowerCase()),
+    );
     return helpers
       .filter(
         helper =>
-          helper.languages.some(lang => lang.toLowerCase() === normalizedLang) &&
+          helper.languages.some(lang => normalizedLangs.has(lang.toLowerCase())) &&
           helper.offerings.some(offering => offering.serviceId === selected.id),
       )
       .sort((a, b) => {
-        const aMatch = a.country.trim().toLowerCase() === normalizedNationality ? 0 : 1;
-        const bMatch = b.country.trim().toLowerCase() === normalizedNationality ? 0 : 1;
+        const aMatch = normalizedNationalities.has(a.country.trim().toLowerCase()) ? 0 : 1;
+        const bMatch = normalizedNationalities.has(b.country.trim().toLowerCase()) ? 0 : 1;
         return aMatch - bMatch;
       });
-  }, [helpers, language, nationality, selected]);
+  }, [helpers, languages, nationalities, selected]);
 
   return (
     <ScrollView
@@ -173,7 +175,7 @@ export default function ServicesHome({
             <View style={styles.emptyState}>
               <Text style={styles.emptyTitle}>More local helpers are on the way</Text>
               <Text style={styles.emptyCopy}>
-                No helpers speaking {language} for this service yet. Try another service to see who can help.
+                No helpers speaking {languages.join(' or ')} for this service yet. Try another service to see who can help.
               </Text>
             </View>
           )}

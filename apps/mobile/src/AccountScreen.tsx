@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   AccessibilityInfo,
   ActivityIndicator,
@@ -22,6 +22,7 @@ type AccountScreenProps = {
   loading: boolean;
   pending: PendingAuthAction;
   configured: boolean;
+  preferredMode?: EmailAuthMode;
   promptMessage?: string | null;
   inModal?: boolean;
   backLabel?: string;
@@ -38,6 +39,7 @@ export default function AccountScreen({
   loading,
   pending,
   configured,
+  preferredMode = 'sign-in',
   promptMessage,
   inModal = false,
   backLabel = 'Back',
@@ -46,11 +48,17 @@ export default function AccountScreen({
   onSignOut,
 }: AccountScreenProps) {
   const insets = useSafeAreaInsets();
-  const [mode, setMode] = useState<EmailAuthMode>('sign-in');
+  const [mode, setMode] = useState<EmailAuthMode>(preferredMode);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [confirmation, setConfirmation] = useState(false);
+
+  useEffect(() => {
+    setMode(preferredMode);
+    setError(null);
+    setConfirmation(false);
+  }, [preferredMode]);
   const emailInput = useRef<TextInput>(null);
   const passwordInput = useRef<TextInput>(null);
   const creating = mode === 'sign-up';

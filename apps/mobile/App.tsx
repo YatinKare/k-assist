@@ -35,7 +35,7 @@ import Profile from './src/Profile';
 import BookingFlow from './src/BookingFlow';
 import DirectMessageScreen from './src/DirectMessageScreen';
 import AccountScreen from './src/AccountScreen';
-import { useAuthSession } from './src/useAuthSession';
+import { useAuthSession, type EmailAuthMode } from './src/useAuthSession';
 import { useBookings } from './src/useBookings';
 import { useReducedMotion } from './src/useReducedMotion';
 
@@ -76,13 +76,14 @@ function Shell() {
   const {
     hydrated: onboardingHydrated,
     completed: onboardingCompleted,
-    nationality,
-    language,
+    nationalities,
+    languages,
     completeOnboarding,
   } = useOnboarding();
   const [roleMode, setRoleMode] = useState<AppRoleMode>('seeker');
   const [activeTab, setActiveTab] = useState<AppTab>('services');
   const [tabAuthIntent, setTabAuthIntent] = useState<TabAuthIntent>(null);
+  const [preferredAuthMode, setPreferredAuthMode] = useState<EmailAuthMode>('sign-in');
   const [modalAuthIntent, setModalAuthIntent] = useState<ModalAuthIntent>(null);
   const [bookingResumeToken, setBookingResumeToken] = useState(0);
   const auth = useAuthSession();
@@ -177,16 +178,21 @@ function Shell() {
       if (tab === 'bookings' && !signedInUser) {
         if (activeTab === 'account') Keyboard.dismiss();
         void Haptics.selectionAsync();
+        setPreferredAuthMode('sign-in');
         setTabAuthIntent('bookings');
         setActiveTab('account');
         return;
       }
       if (tab === activeTab) {
-        if (tab === 'account') setTabAuthIntent(null);
+        if (tab === 'account') {
+          setPreferredAuthMode('sign-in');
+          setTabAuthIntent(null);
+        }
         return;
       }
       if (activeTab === 'account') Keyboard.dismiss();
       void Haptics.selectionAsync();
+      setPreferredAuthMode('sign-in');
       setTabAuthIntent(null);
       setActiveTab(tab);
       if (tab === 'bookings') {
@@ -200,6 +206,7 @@ function Shell() {
     if (mode === 'helper' && !signedInUser) {
       if (activeTab === 'account') Keyboard.dismiss();
       void Haptics.selectionAsync();
+      setPreferredAuthMode('sign-in');
       setTabAuthIntent('helper-mode');
       setActiveTab('account');
       return;
@@ -306,15 +313,38 @@ function Shell() {
       <View style={styles.screen}>
         <StatusBar style="dark" />
         <OnboardingFlow
-          onComplete={(selection) => {
-            void completeOnboarding(selection);
-            setRoleMode('seeker');
-            setActiveTab('services');
+          onComplete={({ nationalities: chosenNationalities, languages: chosenLanguages, role }) => {
+            void completeOnboarding({
+              nationalities: chosenNationalities,
+              languages: chosenLanguages,
+            });
+            if (role === 'helper' && !signedInUser) {
+              setRoleMode('seeker');
+              setPreferredAuthMode('sign-up');
+              setTabAuthIntent('helper-mode');
+              setActiveTab('account');
+            } else if (role === 'helper' && signedInUser) {
+              setPreferredAuthMode('sign-in');
+              setTabAuthIntent(null);
+              setRoleMode('helper');
+            } else {
+              setPreferredAuthMode('sign-in');
+              setTabAuthIntent(null);
+              setRoleMode('seeker');
+              setActiveTab('services');
+            }
           }}
         />
       </View>
     );
   }
+
+  const headerNationality = nationalities.length > 1
+    ? `${nationalities[0]} +${nationalities.length - 1}`
+    : nationalities[0] ?? 'Other';
+  const headerLanguage = languages.length > 1
+    ? `${languages[0]} +${languages.length - 1}`
+    : languages[0] ?? 'English';
 
   return (
     <View style={styles.screen}>
@@ -341,13 +371,13 @@ function Shell() {
             tintColor="#FFFFFFA8"
             style={styles.contextPill}
             fallbackStyle={styles.contextPillFallback}
-            accessibilityLabel={`Nationality: ${nationality}. Preferred language: ${language}`}
+            accessibilityLabel={`Nationality: ${nationalities.join(', ')}. Languages: ${languages.join(', ')}`}
           >
             <Flag size={13} color={colors.blue} strokeWidth={2.2} />
-            <Text style={styles.cityText}>{nationality}</Text>
+            <Text style={styles.cityText}>{headerNationality}</Text>
             <View style={styles.contextDivider} />
             <Globe2 size={13} color={colors.blue} strokeWidth={2} />
-            <Text style={styles.languageText}>{language}</Text>
+            <Text style={styles.languageText}>{headerLanguage}</Text>
           </LiquidGlassSurface>
           <TouchableRipple
             testID="currency-selector-button"
@@ -438,6 +468,7 @@ function Shell() {
             loading={session === undefined}
             pending={pending}
             configured={isSupabaseConfigured}
+            preferredMode={preferredAuthMode}
             promptMessage={tabAuthPromptMessage}
             onAuthenticate={auth.authenticate}
             onSignOut={auth.signOut}

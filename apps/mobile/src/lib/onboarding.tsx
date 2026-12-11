@@ -43,45 +43,63 @@ export const LANGUAGE_OPTIONS = [
 
 export type OnboardingPreferences = {
   completed: boolean;
-  nationality: string;
-  language: string;
+  nationalities: string[];
+  languages: string[];
 };
 
-type StoredPreferences = Partial<OnboardingPreferences>;
+type StoredPreferences = Partial<OnboardingPreferences> & {
+  nationality?: string;
+  language?: string;
+};
 
 const DEFAULT_PREFERENCES: OnboardingPreferences = {
   completed: false,
-  nationality: 'United States',
-  language: 'English',
+  nationalities: ['United States'],
+  languages: ['English'],
 };
 
 type OnboardingContextValue = {
   hydrated: boolean;
   completed: boolean;
+  nationalities: string[];
+  languages: string[];
   nationality: string;
   language: string;
-  completeOnboarding: (selection: { nationality: string; language: string }) => Promise<void>;
-  updatePreferences: (selection: { nationality: string; language: string }) => Promise<void>;
+  completeOnboarding: (selection: { nationalities: string[]; languages: string[] }) => Promise<void>;
+  updatePreferences: (selection: { nationalities: string[]; languages: string[] }) => Promise<void>;
 };
 
 const OnboardingContext = createContext<OnboardingContextValue | null>(null);
+
+function normalizeList(list: unknown, fallbackSingle?: unknown): string[] {
+  if (Array.isArray(list)) {
+    const cleaned = list
+      .filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+      .map((item) => item.trim());
+    if (cleaned.length > 0) return [...new Set(cleaned)];
+  }
+  if (typeof fallbackSingle === 'string' && fallbackSingle.trim().length > 0) {
+    return [fallbackSingle.trim()];
+  }
+  return [];
+}
 
 function parseStoredPreferences(raw: string | null): OnboardingPreferences | null {
   if (!raw) return null;
   try {
     const parsed = JSON.parse(raw) as StoredPreferences;
+    const nationalities = normalizeList(parsed?.nationalities, parsed?.nationality);
+    const languages = normalizeList(parsed?.languages, parsed?.language);
     if (
       parsed &&
       typeof parsed.completed === 'boolean' &&
-      typeof parsed.nationality === 'string' &&
-      parsed.nationality.trim().length > 0 &&
-      typeof parsed.language === 'string' &&
-      parsed.language.trim().length > 0
+      nationalities.length > 0 &&
+      languages.length > 0
     ) {
       return {
         completed: parsed.completed,
-        nationality: parsed.nationality.trim(),
-        language: parsed.language.trim(),
+        nationalities,
+        languages,
       };
     }
   } catch {
@@ -126,22 +144,22 @@ export function OnboardingProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const completeOnboarding = useCallback(
-    async ({ nationality, language }: { nationality: string; language: string }) => {
+    async ({ nationalities, languages }: { nationalities: string[]; languages: string[] }) => {
       await persist({
         completed: true,
-        nationality: nationality.trim(),
-        language: language.trim(),
+        nationalities: normalizeList(nationalities),
+        languages: normalizeList(languages),
       });
     },
     [persist],
   );
 
   const updatePreferences = useCallback(
-    async ({ nationality, language }: { nationality: string; language: string }) => {
+    async ({ nationalities, languages }: { nationalities: string[]; languages: string[] }) => {
       await persist({
         completed: true,
-        nationality: nationality.trim(),
-        language: language.trim(),
+        nationalities: normalizeList(nationalities),
+        languages: normalizeList(languages),
       });
     },
     [persist],
@@ -151,8 +169,10 @@ export function OnboardingProvider({ children }: { children: ReactNode }) {
     () => ({
       hydrated,
       completed: preferences.completed,
-      nationality: preferences.nationality,
-      language: preferences.language,
+      nationalities: preferences.nationalities,
+      languages: preferences.languages,
+      nationality: preferences.nationalities[0] ?? DEFAULT_PREFERENCES.nationalities[0],
+      language: preferences.languages[0] ?? DEFAULT_PREFERENCES.languages[0],
       completeOnboarding,
       updatePreferences,
     }),
