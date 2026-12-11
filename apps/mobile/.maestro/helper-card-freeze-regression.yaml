@@ -18,15 +18,32 @@ tags:
     text: "Got it!"
     optional: true
 - tapOn:
-    text: "Continue"
-    optional: true
-- tapOn:
     text: "Close"
     optional: true
 
 - extendedWaitUntil:
-    visible: "What can we help with\\?"
+    visible:
+      id: "onboarding-screen"
     timeout: 120000
+- waitForAnimationToEnd
+- tapOn:
+    id: "onboarding-continue"
+- tapOn:
+    id: "onboarding-continue"
+- tapOn:
+    id: "onboarding-continue"
+- tapOn:
+    id: "onboarding-nationality-India"
+- tapOn:
+    id: "onboarding-language-English"
+- tapOn:
+    id: "onboarding-continue"
+- tapOn:
+    id: "onboarding-choose-seeker"
+
+- extendedWaitUntil:
+    visible: "What can we help with\\?"
+    timeout: 30000
 - waitForAnimationToEnd
 
 # Cycle 1: Phone setup -> Daniel Reyes
@@ -109,7 +126,7 @@ tags:
 - tapOn:
     text: "My bookings.*"
 - extendedWaitUntil:
-    visible: "YOUR RESERVATIONS"
+    visible: "Sign in"
     timeout: 10000
 - tapOn: "Services"
 - extendedWaitUntil:

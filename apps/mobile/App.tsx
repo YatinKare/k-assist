@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Keyboard, Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Keyboard, Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { MD3LightTheme, PaperProvider, TouchableRipple } from 'react-native-paper';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
-import { CalendarCheck, ChevronDown, Compass, Globe2, MapPin, Store, UserRound } from 'lucide-react-native';
+import { CalendarCheck, ChevronDown, Compass, Flag, Globe2, Store, UserRound } from 'lucide-react-native';
 import {
   useFonts,
   Manrope_400Regular,
@@ -13,11 +13,12 @@ import {
   Manrope_700Bold,
   Manrope_800ExtraBold,
 } from '@expo-google-fonts/manrope';
-import { colors, onboardingProfile } from './src/data';
+import { colors } from './src/data';
 import { fetchCatalog } from './src/lib/bookingApi';
 import { CurrencyPickerOverlay, CurrencyProvider, useCurrency } from './src/lib/currency';
 import { LiquidGlassGroup, LiquidGlassSurface, useLiquidGlassAvailable } from './src/lib/liquidGlass';
-import { isSupabaseConfigured, type BookingSession } from './src/lib/supabase';
+import { OnboardingProvider, useOnboarding } from './src/lib/onboarding';
+import { isSupabaseConfigured } from './src/lib/supabase';
 import type {
   AppRoleMode,
   AppTab,
@@ -29,11 +30,12 @@ import type {
 import ServicesHome from './src/homes/ServicesHome';
 import HelperModeScreen from './src/HelperModeScreen';
 import MyBookingsScreen from './src/MyBookingsScreen';
+import OnboardingFlow from './src/OnboardingFlow';
 import Profile from './src/Profile';
 import BookingFlow from './src/BookingFlow';
 import DirectMessageScreen from './src/DirectMessageScreen';
 import AccountScreen from './src/AccountScreen';
-import { useAuthSession } from './src/useAuthSession';
+import { useAuthSession, type EmailAuthMode } from './src/useAuthSession';
 import { useBookings } from './src/useBookings';
 import { useReducedMotion } from './src/useReducedMotion';
 
@@ -41,6 +43,8 @@ const MISSING_SUPABASE_MESSAGE =
   'Supabase is not configured. Set EXPO_PUBLIC_SUPABASE_URL and EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY in apps/mobile/.env.';
 
 type OpenProfile = { helper: HelperProfile; service: ServiceItem };
+type TabAuthIntent = 'bookings' | 'helper-mode' | null;
+type ModalAuthIntent = 'dm' | 'booking-confirm' | null;
 
 const theme = {
   ...MD3LightTheme,
@@ -64,10 +68,21 @@ function Shell() {
   const reducedMotion = useReducedMotion();
   const liquidGlassAvailable = useLiquidGlassAvailable();
   const { currency, pickerVisible, openPicker, closePicker } = useCurrency();
+  const {
+    hydrated: onboardingHydrated,
+    completed: onboardingCompleted,
+    nationalities,
+    languages,
+    completeOnboarding,
+  } = useOnboarding();
   const [roleMode, setRoleMode] = useState<AppRoleMode>('seeker');
   const [activeTab, setActiveTab] = useState<AppTab>('services');
+  const [tabAuthIntent, setTabAuthIntent] = useState<TabAuthIntent>(null);
+  const [preferredAuthMode, setPreferredAuthMode] = useState<EmailAuthMode>('sign-in');
+  const [modalAuthIntent, setModalAuthIntent] = useState<ModalAuthIntent>(null);
+  const [bookingResumeToken, setBookingResumeToken] = useState(0);
   const auth = useAuthSession();
-  const { bookingSession, session, pending, startBookingSession } = auth;
+  const { bookingSession, session, pending } = auth;
   const { cache, loadBookings, addBooking, cancel } = useBookings(bookingSession);
   const bookings = cache?.bookings ?? [];
   const bookingsLoading = session === undefined || pending !== null
@@ -83,15 +98,10 @@ function Shell() {
   const [profile, setProfile] = useState<OpenProfile | null>(null);
   const [dmOpen, setDmOpen] = useState(false);
   const profileOpenRef = useRef<OpenProfile | null>(null);
-  const reservingProfile = useRef<OpenProfile | null>(null);
   const [reservation, setReservation] = useState<{
     offering: HelperOffering;
-    session: BookingSession;
   } | null>(null);
-  const activeReservation = bookingSession
-    && reservation?.session === bookingSession && !bookingSession.signal.aborted
-    ? reservation
-    : null;
+  const activeReservation = reservation;
 
   const [fontsLoaded, fontError] = useFonts({
     Manrope_400Regular,
@@ -128,6 +138,7 @@ function Shell() {
 
   const closeProfile = useCallback(() => {
     profileOpenRef.current = null;
+    setModalAuthIntent(null);
     setDmOpen(false);
     setReservation(null);
     setProfile(null);
@@ -141,53 +152,103 @@ function Shell() {
     setProfile(opened);
   }, []);
 
-  const handleReserve = useCallback(async (offering: HelperOffering) => {
+  const handleReserve = useCallback((offering: HelperOffering) => {
     const opened = profileOpenRef.current;
-    if (!opened || reservingProfile.current || offering.helperId !== opened.helper.id) return;
-    reservingProfile.current = opened;
+    if (!opened || offering.helperId !== opened.helper.id) return;
+    setModalAuthIntent(null);
+    setDmOpen(false);
+    setReservation({ offering });
+  }, []);
 
-    try {
-      const bookingSession = await startBookingSession();
-      if (profileOpenRef.current === opened && !bookingSession.signal.aborted) {
-        setDmOpen(false);
-        setReservation({ offering, session: bookingSession });
-      }
-    } catch (error) {
-      if (profileOpenRef.current === opened) {
-        Alert.alert(
-          'Couldn’t open booking',
-          error instanceof Error ? error.message : 'Please try again.',
-        );
-      }
-    } finally {
-      reservingProfile.current = null;
+  const handleOpenDm = useCallback(() => {
+    if (!signedInUser) {
+      setModalAuthIntent('dm');
+      return;
     }
-  }, [startBookingSession]);
+    setDmOpen(true);
+  }, [signedInUser]);
 
   const handleSelectTab = useCallback(
     (tab: AppTab) => {
-      if (roleMode === 'seeker' && tab === activeTab) return;
+      if (tab === 'bookings' && !signedInUser) {
+        if (activeTab === 'account') Keyboard.dismiss();
+        void Haptics.selectionAsync();
+        if (roleMode !== 'seeker') setRoleMode('seeker');
+        setPreferredAuthMode('sign-in');
+        setTabAuthIntent('bookings');
+        setActiveTab('account');
+        return;
+      }
+      if (roleMode === 'seeker' && tab === activeTab) {
+        if (tab === 'account') {
+          setPreferredAuthMode('sign-in');
+          setTabAuthIntent(null);
+        }
+        return;
+      }
       if (activeTab === 'account') Keyboard.dismiss();
       void Haptics.selectionAsync();
       if (roleMode !== 'seeker') setRoleMode('seeker');
+      setPreferredAuthMode('sign-in');
+      setTabAuthIntent(null);
       setActiveTab(tab);
       if (tab === 'bookings') {
         void loadBookings();
       }
     },
-    [activeTab, loadBookings, roleMode],
+    [activeTab, loadBookings, roleMode, signedInUser],
   );
 
   const handleSelectRole = (mode: AppRoleMode) => {
+    if (mode === 'helper' && !signedInUser) {
+      if (activeTab === 'account') Keyboard.dismiss();
+      void Haptics.selectionAsync();
+      setPreferredAuthMode('sign-in');
+      setTabAuthIntent('helper-mode');
+      setActiveTab('account');
+      return;
+    }
     if (mode === roleMode) return;
     if (activeTab === 'account') Keyboard.dismiss();
     void Haptics.selectionAsync();
+    setTabAuthIntent(null);
     setRoleMode(mode);
   };
 
   const handleToggleRole = () => {
     handleSelectRole(roleMode === 'seeker' ? 'helper' : 'seeker');
   };
+
+  useEffect(() => {
+    if (!signedInUser || !bookingSession || bookingSession.signal.aborted) return;
+
+    if (modalAuthIntent === 'dm') {
+      setModalAuthIntent(null);
+      setDmOpen(true);
+      return;
+    }
+    if (modalAuthIntent === 'booking-confirm') {
+      setModalAuthIntent(null);
+      setBookingResumeToken(token => token + 1);
+      return;
+    }
+    if (tabAuthIntent === 'bookings') {
+      setTabAuthIntent(null);
+      setActiveTab('bookings');
+      void loadBookings();
+      return;
+    }
+    if (tabAuthIntent === 'helper-mode') {
+      setTabAuthIntent(null);
+      setRoleMode('helper');
+    }
+  }, [signedInUser, bookingSession, modalAuthIntent, tabAuthIntent, loadBookings]);
+
+  useEffect(() => {
+    if (session === undefined || signedInUser) return;
+    if (roleMode === 'helper') setRoleMode('seeker');
+    if (activeTab === 'bookings') setActiveTab('services');
+  }, [session, signedInUser, roleMode, activeTab]);
 
   const handleViewBookings = useCallback(() => {
     closeProfile();
@@ -200,19 +261,21 @@ function Shell() {
   }, [closeProfile]);
 
   const handleGoToSignInFromDm = useCallback(() => {
-    closeProfile();
-    setActiveTab('account');
-  }, [closeProfile]);
+    setDmOpen(false);
+    setModalAuthIntent('dm');
+  }, []);
 
   const handleModalRequestClose = useCallback(() => {
     if (Platform.OS === 'ios') {
       // A protected page sheet also sends this event when a swipe is blocked.
-      if (!pickerVisible && !activeReservation) closeProfile();
+      if (!pickerVisible && !activeReservation && !modalAuthIntent) closeProfile();
       return;
     }
 
     if (pickerVisible) {
       closePicker();
+    } else if (modalAuthIntent) {
+      setModalAuthIntent(null);
     } else if (activeReservation) {
       setReservation(null);
     } else if (dmOpen) {
@@ -220,17 +283,69 @@ function Shell() {
     } else {
       closeProfile();
     }
-  }, [pickerVisible, closePicker, activeReservation, dmOpen, closeProfile]);
+  }, [pickerVisible, closePicker, modalAuthIntent, activeReservation, dmOpen, closeProfile]);
 
   const overlayVisible = !!profile || pickerVisible;
 
-  if (!fontsLoaded && !fontError) {
+  const tabAuthPromptMessage =
+    tabAuthIntent === 'helper-mode'
+      ? 'Sign in or create an account to switch to Helper mode.'
+      : tabAuthIntent === 'bookings'
+        ? 'Sign in or create an account to view and manage your bookings.'
+        : null;
+
+  const modalAuthPromptMessage =
+    modalAuthIntent === 'booking-confirm' && profile
+      ? `Sign in or create an account to confirm your booking with ${profile.helper.name}.`
+      : modalAuthIntent === 'dm' && profile
+        ? `Sign in or create an account to message ${profile.helper.name}.`
+        : null;
+
+  if ((!fontsLoaded && !fontError) || !onboardingHydrated) {
     return (
       <View style={styles.loading}>
         <ActivityIndicator color={colors.blue} />
       </View>
     );
   }
+
+  if (!onboardingCompleted) {
+    return (
+      <View style={styles.screen}>
+        <StatusBar style="dark" />
+        <OnboardingFlow
+          onComplete={({ nationalities: chosenNationalities, languages: chosenLanguages, role }) => {
+            void completeOnboarding({
+              nationalities: chosenNationalities,
+              languages: chosenLanguages,
+            });
+            if (role === 'helper' && !signedInUser) {
+              setRoleMode('seeker');
+              setPreferredAuthMode('sign-up');
+              setTabAuthIntent('helper-mode');
+              setActiveTab('account');
+            } else if (role === 'helper' && signedInUser) {
+              setPreferredAuthMode('sign-in');
+              setTabAuthIntent(null);
+              setRoleMode('helper');
+            } else {
+              setPreferredAuthMode('sign-in');
+              setTabAuthIntent(null);
+              setRoleMode('seeker');
+              setActiveTab('services');
+            }
+          }}
+        />
+      </View>
+    );
+  }
+
+  const headerNationality = nationalities.length > 1
+    ? `${nationalities[0]} +${nationalities.length - 1}`
+    : nationalities[0] ?? 'Other';
+  const headerLanguage = languages.length > 1
+    ? `${languages[0]} +${languages.length - 1}`
+    : languages[0] ?? 'English';
 
   return (
     <View style={styles.screen}>
@@ -250,19 +365,20 @@ function Shell() {
         </View>
         <LiquidGlassGroup spacing={8} style={styles.headerRight}>
           <LiquidGlassSurface
+            testID="header-context-pill"
             accessible
             accessibilityRole="text"
             glassEffectStyle="regular"
             tintColor="#FFFFFFA8"
             style={styles.contextPill}
             fallbackStyle={styles.contextPillFallback}
-            accessibilityLabel={`${onboardingProfile.city}. Your onboarding language: ${onboardingProfile.language}`}
+            accessibilityLabel={`Nationality: ${nationalities.join(', ')}. Languages: ${languages.join(', ')}`}
           >
-            <MapPin size={13} color={colors.blue} strokeWidth={2.2} />
-            <Text style={styles.cityText}>{onboardingProfile.city}</Text>
+            <Flag size={13} color={colors.blue} strokeWidth={2.2} />
+            <Text style={styles.cityText}>{headerNationality}</Text>
             <View style={styles.contextDivider} />
             <Globe2 size={13} color={colors.blue} strokeWidth={2} />
-            <Text style={styles.languageText}>{onboardingProfile.language}</Text>
+            <Text style={styles.languageText}>{headerLanguage}</Text>
           </LiquidGlassSurface>
           <TouchableRipple
             testID="currency-selector-button"
@@ -319,10 +435,11 @@ function Shell() {
           <AccountScreen
             accountEmail={signedInUser?.email}
             signedIn={!!signedInUser}
-            guestSession={!!session?.user.is_anonymous}
             loading={session === undefined}
             pending={pending}
             configured={isSupabaseConfigured}
+            preferredMode={preferredAuthMode}
+            promptMessage={tabAuthPromptMessage}
             onAuthenticate={auth.authenticate}
             onSignOut={auth.signOut}
           />
@@ -503,7 +620,7 @@ function Shell() {
           visible
           animationType={reducedMotion ? 'none' : 'slide'}
           presentationStyle="pageSheet"
-          allowSwipeDismissal={!activeReservation && !dmOpen && !pickerVisible}
+          allowSwipeDismissal={!activeReservation && !dmOpen && !modalAuthIntent && !pickerVisible}
           statusBarTranslucent
           navigationBarTranslucent
           onRequestClose={handleModalRequestClose}
@@ -516,22 +633,22 @@ function Shell() {
             >
               <View
                 style={styles.profileViewport}
-                pointerEvents={activeReservation || dmOpen ? 'none' : 'auto'}
-                accessibilityElementsHidden={!!activeReservation || dmOpen}
+                pointerEvents={activeReservation || dmOpen || modalAuthIntent ? 'none' : 'auto'}
+                accessibilityElementsHidden={!!activeReservation || dmOpen || !!modalAuthIntent}
                 importantForAccessibility={
-                  activeReservation || dmOpen ? 'no-hide-descendants' : 'auto'
+                  activeReservation || dmOpen || modalAuthIntent ? 'no-hide-descendants' : 'auto'
                 }
               >
                 <Profile
                   helper={profile.helper}
                   initialServiceId={profile.service.id}
                   onClose={closeProfile}
-                  reserving={pending === 'guest'}
-                  onReserve={offering => void handleReserve(offering)}
-                  onMessage={() => setDmOpen(true)}
+                  reserving={false}
+                  onReserve={handleReserve}
+                  onMessage={handleOpenDm}
                 />
               </View>
-              {dmOpen && !activeReservation && (
+              {dmOpen && !activeReservation && !modalAuthIntent && (
                 <DirectMessageScreen
                   helper={profile.helper}
                   session={bookingSession}
@@ -542,15 +659,41 @@ function Shell() {
                 />
               )}
               {activeReservation && (
-                <BookingFlow
-                  helper={profile.helper}
-                  offering={activeReservation.offering}
-                  session={activeReservation.session}
-                  onBackToProfile={() => setReservation(null)}
-                  onBookingCreated={addBooking}
-                  onViewBookings={handleViewBookings}
-                  onDoneToServices={handleDoneToServices}
-                />
+                <View
+                  style={styles.modalLayer}
+                  pointerEvents={modalAuthIntent ? 'none' : 'auto'}
+                  accessibilityElementsHidden={!!modalAuthIntent}
+                  importantForAccessibility={modalAuthIntent ? 'no-hide-descendants' : 'auto'}
+                >
+                  <BookingFlow
+                    helper={profile.helper}
+                    offering={activeReservation.offering}
+                    session={bookingSession}
+                    resumeSubmitToken={bookingResumeToken}
+                    onRequireAuth={() => setModalAuthIntent('booking-confirm')}
+                    onBackToProfile={() => setReservation(null)}
+                    onBookingCreated={addBooking}
+                    onViewBookings={handleViewBookings}
+                    onDoneToServices={handleDoneToServices}
+                  />
+                </View>
+              )}
+              {modalAuthIntent && (
+                <View style={styles.authModalOverlay} accessibilityViewIsModal>
+                  <AccountScreen
+                    accountEmail={signedInUser?.email}
+                    signedIn={!!signedInUser}
+                    loading={session === undefined}
+                    pending={pending}
+                    configured={isSupabaseConfigured}
+                    promptMessage={modalAuthPromptMessage}
+                    inModal
+                    backLabel={modalAuthIntent === 'booking-confirm' ? 'Back to booking' : 'Back to profile'}
+                    onBack={() => setModalAuthIntent(null)}
+                    onAuthenticate={auth.authenticate}
+                    onSignOut={auth.signOut}
+                  />
+                </View>
               )}
             </View>
             <CurrencyPickerOverlay />
@@ -566,9 +709,11 @@ export default function App() {
   return (
     <SafeAreaProvider>
       <PaperProvider theme={theme}>
-        <CurrencyProvider>
-          <Shell />
-        </CurrencyProvider>
+        <OnboardingProvider>
+          <CurrencyProvider>
+            <Shell />
+          </CurrencyProvider>
+        </OnboardingProvider>
       </PaperProvider>
     </SafeAreaProvider>
   );
@@ -576,6 +721,8 @@ export default function App() {
 
 const styles = StyleSheet.create({
   profileViewport: { flex: 1, backgroundColor: colors.cream },
+  modalLayer: { ...StyleSheet.absoluteFillObject, zIndex: 20 },
+  authModalOverlay: { ...StyleSheet.absoluteFillObject, backgroundColor: colors.cream, zIndex: 40 },
   screen: { flex: 1, backgroundColor: colors.cream },
   loading: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.cream },
   header: {

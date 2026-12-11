@@ -3,8 +3,9 @@ import { ActivityIndicator, ScrollView, StyleSheet, Text, View, useWindowDimensi
 import * as Haptics from 'expo-haptics';
 import { Info } from 'lucide-react-native';
 import { Avatar, TouchableRipple } from 'react-native-paper';
-import { colors, getServiceExplanation, onboardingProfile } from '../data';
+import { colors, getServiceExplanation } from '../data';
 import { LiquidGlassGroup, LiquidGlassSurface } from '../lib/liquidGlass';
+import { useOnboarding } from '../lib/onboarding';
 import type { HomeProps, ServiceItem } from '../types';
 import { HelperCard, ServiceIcon } from '../ui';
 
@@ -17,6 +18,7 @@ export default function ServicesHome({
   onOpen,
 }: HomeProps) {
   const { fontScale } = useWindowDimensions();
+  const { languages, nationalities } = useOnboarding();
   const columns = fontScale >= 1.5 ? 1 : 2;
   const [selectedServiceId, setSelectedServiceId] = useState<string | null>(
     services[0]?.id ?? null,
@@ -42,12 +44,22 @@ export default function ServicesHome({
 
   const people = useMemo(() => {
     if (!selected) return [];
-    return helpers.filter(
-      helper =>
-        helper.languages.includes(onboardingProfile.language) &&
-        helper.offerings.some(offering => offering.serviceId === selected.id),
+    const normalizedLangs = new Set(languages.map(item => item.trim().toLowerCase()));
+    const normalizedNationalities = new Set(
+      nationalities.map(item => item.trim().toLowerCase()),
     );
-  }, [helpers, selected]);
+    return helpers
+      .filter(
+        helper =>
+          helper.languages.some(lang => normalizedLangs.has(lang.toLowerCase())) &&
+          helper.offerings.some(offering => offering.serviceId === selected.id),
+      )
+      .sort((a, b) => {
+        const aMatch = normalizedNationalities.has(a.country.trim().toLowerCase()) ? 0 : 1;
+        const bMatch = normalizedNationalities.has(b.country.trim().toLowerCase()) ? 0 : 1;
+        return aMatch - bMatch;
+      });
+  }, [helpers, languages, nationalities, selected]);
 
   return (
     <ScrollView
@@ -162,7 +174,9 @@ export default function ServicesHome({
           ) : (
             <View style={styles.emptyState}>
               <Text style={styles.emptyTitle}>More local helpers are on the way</Text>
-              <Text style={styles.emptyCopy}>Try another service to see who can help in Busan.</Text>
+              <Text style={styles.emptyCopy}>
+                No helpers speaking {languages.join(' or ')} for this service yet. Try another service to see who can help.
+              </Text>
             </View>
           )}
         </>

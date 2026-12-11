@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   AccessibilityInfo,
   ActivityIndicator,
@@ -11,16 +11,22 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { ArrowLeft } from 'lucide-react-native';
 import { colors } from './data';
 import type { EmailAuthMode, PendingAuthAction } from './useAuthSession';
 
 type AccountScreenProps = {
   accountEmail: string | undefined;
   signedIn: boolean;
-  guestSession: boolean;
   loading: boolean;
   pending: PendingAuthAction;
   configured: boolean;
+  preferredMode?: EmailAuthMode;
+  promptMessage?: string | null;
+  inModal?: boolean;
+  backLabel?: string;
+  onBack?: () => void;
   onAuthenticate: (mode: EmailAuthMode, email: string, password: string) => Promise<boolean>;
   onSignOut: () => Promise<void>;
 };
@@ -30,18 +36,29 @@ const CONFIRM_EMAIL = 'Check your email to confirm your account, then return her
 export default function AccountScreen({
   accountEmail,
   signedIn,
-  guestSession,
   loading,
   pending,
   configured,
+  preferredMode = 'sign-in',
+  promptMessage,
+  inModal = false,
+  backLabel = 'Back',
+  onBack,
   onAuthenticate,
   onSignOut,
 }: AccountScreenProps) {
-  const [mode, setMode] = useState<EmailAuthMode>('sign-in');
+  const insets = useSafeAreaInsets();
+  const [mode, setMode] = useState<EmailAuthMode>(preferredMode);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [confirmation, setConfirmation] = useState(false);
+
+  useEffect(() => {
+    setMode(preferredMode);
+    setError(null);
+    setConfirmation(false);
+  }, [preferredMode]);
   const emailInput = useRef<TextInput>(null);
   const passwordInput = useRef<TextInput>(null);
   const creating = mode === 'sign-up';
@@ -110,11 +127,28 @@ export default function AccountScreen({
   return (
     <ScrollView
       style={styles.screen}
-      contentContainerStyle={styles.content}
+      contentContainerStyle={[
+        styles.content,
+        inModal && { paddingTop: insets.top + 12, paddingBottom: Math.max(insets.bottom, 24) + 24 },
+      ]}
       automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}
       keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
       keyboardShouldPersistTaps="handled"
     >
+      {onBack ? (
+        <Pressable
+          testID="auth-modal-back"
+          accessibilityRole="button"
+          accessibilityLabel={backLabel}
+          onPress={onBack}
+          style={({ pressed }) => [styles.backRow, pressed && styles.dimmed]}
+        >
+          <View style={styles.backIcon}>
+            <ArrowLeft size={18} color={colors.navy} />
+          </View>
+          <Text style={styles.backText}>{backLabel}</Text>
+        </Pressable>
+      ) : null}
       <Text accessibilityRole="header" style={styles.heading}>
         {signedIn || loading ? 'Account' : creating ? 'Create an account' : 'Sign in'}
       </Text>
@@ -139,13 +173,9 @@ export default function AccountScreen({
         </View>
       ) : (
         <>
-          <Text style={styles.copy}>You’re browsing as a guest. Sign in to book with your account.</Text>
-          {guestSession && (
-            <Text style={styles.notice}>
-              Switching to an account ends this guest session and access to its bookings.
-              Save any booking references before continuing.
-            </Text>
-          )}
+          <Text testID="auth-prompt-copy" style={styles.copy}>
+            {promptMessage ?? 'You’re browsing as a guest. Sign in to confirm bookings, message helpers, or switch to Helper mode.'}
+          </Text>
           <View style={styles.card}>
             {!configured && <Text style={styles.error}>Account sign-in is unavailable.</Text>}
             {confirmation && (
@@ -219,6 +249,24 @@ export default function AccountScreen({
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.cream },
   content: { paddingHorizontal: 20, paddingTop: 12, paddingBottom: 108, gap: 12 },
+  backRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    alignSelf: 'flex-start',
+    marginBottom: 4,
+  },
+  backIcon: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: colors.white,
+    borderWidth: 1,
+    borderColor: colors.line,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  backText: { color: colors.navy, fontFamily: 'Manrope_700Bold', fontSize: 14 },
   heading: {
     color: colors.navy,
     fontFamily: 'Manrope_800ExtraBold',
