@@ -55,6 +55,45 @@ export default function Profile({
   }, [helper.name]);
   return (
     <View style={styles.screen} accessibilityViewIsModal>
+      <View style={[styles.topBar, { paddingTop: insets.top + 8 }]}>
+        <LiquidGlassSurface
+          glassEffectStyle="regular"
+          isInteractive
+          tintColor="#FFFFFFA8"
+          style={styles.closeGlass}
+          fallbackStyle={styles.closeGlassFallback}
+        >
+          <TouchableRipple accessibilityRole="button" accessibilityLabel="Back to helpers" onPress={onClose} style={styles.close}>
+            <ArrowLeft size={20} color={colors.navy} />
+          </TouchableRipple>
+        </LiquidGlassSurface>
+        <Animated.Text
+          numberOfLines={1}
+          style={[
+            styles.headerName,
+            { opacity: scrollY.interpolate({ inputRange: [40, 90], outputRange: [0, 1], extrapolate: 'clamp' }) },
+          ]}
+        >
+          {helper.name}
+        </Animated.Text>
+        <LiquidGlassSurface
+          glassEffectStyle="regular"
+          isInteractive
+          tintColor={saved ? '#DCE8FFB8' : '#FFFFFFA8'}
+          style={styles.saveGlass}
+          fallbackStyle={styles.saveFallback}
+        >
+          <TouchableRipple
+            accessibilityRole="button"
+            accessibilityLabel={saved ? 'Unsave helper' : 'Save helper'}
+            accessibilityState={{ selected: saved }}
+            onPress={() => setSaved(value => !value)}
+            style={styles.save}
+          >
+            <Heart size={20} color={colors.blue} fill={saved ? colors.blue : 'transparent'} strokeWidth={1.7} />
+          </TouchableRipple>
+        </LiquidGlassSurface>
+      </View>
       <Animated.ScrollView
         showsVerticalScrollIndicator={false}
         style={styles.scroll}
@@ -62,41 +101,27 @@ export default function Profile({
         scrollEventThrottle={16}
         onScroll={Animated.event([{ nativeEvent: { contentOffset: { y: scrollY } } }], { useNativeDriver: true })}
       >
-        <Image
-          source={helper.image}
-          resizeMode="cover"
-          style={{ width: '100%', height: 312 + insets.top, backgroundColor: helper.color }}
-        />
         <View style={styles.body}>
-          <View style={styles.nameRow}>
-            <Text style={styles.name}>{helper.name}</Text>
-            <LiquidGlassSurface
-              glassEffectStyle="regular"
-              isInteractive
-              tintColor={saved ? '#DCE8FFB8' : '#FFFFFFA8'}
-              style={styles.saveGlass}
-              fallbackStyle={styles.saveFallback}
-            >
-              <TouchableRipple
-                accessibilityRole="button"
-                accessibilityLabel={saved ? 'Unsave helper' : 'Save helper'}
-                accessibilityState={{ selected: saved }}
-                onPress={() => setSaved(value => !value)}
-                style={styles.save}
-              >
-                <Heart size={20} color={colors.blue} fill={saved ? colors.blue : 'transparent'} strokeWidth={1.7} />
-              </TouchableRipple>
-            </LiquidGlassSurface>
-          </View>
-          <View style={styles.location}>
-            <MapPin size={15} color={colors.muted} />
-            <Text style={styles.meta}>{helper.area}, Busan · From {helper.country}</Text>
+          <View style={styles.headerRow}>
+            <Image
+              source={helper.image}
+              resizeMode="cover"
+              accessibilityLabel={`${helper.name} profile photo`}
+              style={[styles.avatar, { backgroundColor: helper.color }]}
+            />
+            <View style={styles.headerInfo}>
+              <Text style={styles.name}>{helper.name}</Text>
+              <View style={styles.location}>
+                <MapPin size={14} color={colors.muted} />
+                <Text style={styles.meta}>{helper.area}, Busan · From {helper.country}</Text>
+              </View>
+              <View style={styles.languageRow}>
+                <Globe2 size={14} color={colors.blue} />
+                <Text style={styles.languageText}>{helper.languages.join(' · ')}</Text>
+              </View>
+            </View>
           </View>
           <Text style={styles.tagline}>{helper.tagline}</Text>
-          <View style={styles.languageBox}>
-            <Globe2 size={16} color={colors.blue} />
-            <Text style={styles.languageText}>{helper.languages.join(' · ')}</Text>
-          </View>
           <Text style={styles.sectionTitle}>A little about me</Text>
           <Text style={styles.bio}>{helper.bio}</Text>
           <Text style={styles.sectionTitle}>I can help with</Text>
@@ -162,39 +187,6 @@ export default function Profile({
           </Card>
         </View>
       </Animated.ScrollView>
-      <Animated.View
-        pointerEvents="none"
-        accessibilityElementsHidden
-        style={[
-          styles.scrolledHeader,
-          {
-            height: insets.top + 56,
-            opacity: scrollY.interpolate({ inputRange: [210, 270], outputRange: [0, 1], extrapolate: 'clamp' }),
-          },
-        ]}
-      >
-        <LiquidGlassSurface
-          glassEffectStyle="regular"
-          tintColor="#F7F6F2B8"
-          style={[styles.scrolledHeaderSurface, { paddingTop: insets.top }]}
-          fallbackStyle={styles.scrolledHeaderFallback}
-        >
-          <Text numberOfLines={1} style={styles.headerName}>{helper.name}</Text>
-        </LiquidGlassSurface>
-      </Animated.View>
-      <View style={[styles.topActions, { top: insets.top + 8 }]}>
-        <LiquidGlassSurface
-          glassEffectStyle="regular"
-          isInteractive
-          tintColor="#FFFFFFA8"
-          style={styles.closeGlass}
-          fallbackStyle={styles.closeGlassFallback}
-        >
-          <TouchableRipple accessibilityRole="button" accessibilityLabel="Back to helpers" onPress={onClose} style={styles.close}>
-            <ArrowLeft size={20} color={colors.navy} />
-          </TouchableRipple>
-        </LiquidGlassSurface>
-      </View>
       <View style={[styles.bottomWrap, { paddingBottom: Math.max(insets.bottom, 12) }]}>
         <LiquidGlassGroup spacing={10} style={styles.bottomGroup}>
           <LiquidGlassSurface
@@ -278,17 +270,20 @@ export default function Profile({
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.cream },
   scroll: { flex: 1 },
-  body: { backgroundColor: colors.cream, borderTopLeftRadius: 24, borderTopRightRadius: 24, marginTop: -24, paddingTop: 20, paddingHorizontal: 20, paddingBottom: 16 },
-  nameRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginTop: 4 },
-  name: { color: colors.navy, fontFamily: 'Manrope_800ExtraBold', fontSize: 28, lineHeight: 34, letterSpacing: -0.8, flex: 1 },
+  topBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20, paddingBottom: 8, backgroundColor: colors.cream },
+  body: { backgroundColor: colors.cream, paddingTop: 12, paddingHorizontal: 20, paddingBottom: 16 },
+  headerRow: { flexDirection: 'row', alignItems: 'center', gap: 16 },
+  avatar: { width: 96, height: 96, borderRadius: 48, flexShrink: 0 },
+  headerInfo: { flex: 1, minWidth: 0, alignItems: 'flex-end' },
+  name: { color: colors.navy, fontFamily: 'Manrope_800ExtraBold', fontSize: 24, lineHeight: 30, letterSpacing: -0.6, textAlign: 'right' },
   saveGlass: { width: 44, height: 44, borderRadius: 22, overflow: 'hidden' },
   saveFallback: { backgroundColor: colors.white, borderWidth: 1, borderColor: '#E8ECF2' },
   save: { width: '100%', height: '100%', alignItems: 'center', justifyContent: 'center' },
-  location: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 4 },
-  meta: { flexShrink: 1, color: colors.muted, fontFamily: 'Manrope_500Medium', fontSize: 13, lineHeight: 18 },
-  tagline: { color: colors.navy, fontFamily: 'Manrope_600SemiBold', fontSize: 18, lineHeight: 26, letterSpacing: -0.3, marginTop: 16 },
-  languageBox: { marginTop: 14, borderRadius: 12, paddingVertical: 10, paddingHorizontal: 14, backgroundColor: '#EAF0FF', flexDirection: 'row', alignItems: 'center', gap: 8 },
-  languageText: { color: colors.blue, fontFamily: 'Manrope_600SemiBold', fontSize: 13, lineHeight: 18, flex: 1 },
+  location: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 5, marginTop: 4 },
+  meta: { flexShrink: 1, textAlign: 'right', color: colors.muted, fontFamily: 'Manrope_500Medium', fontSize: 13, lineHeight: 18 },
+  languageRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 5, marginTop: 4 },
+  languageText: { flexShrink: 1, textAlign: 'right', color: colors.blue, fontFamily: 'Manrope_600SemiBold', fontSize: 13, lineHeight: 18 },
+  tagline: { color: colors.navy, fontFamily: 'Manrope_600SemiBold', fontSize: 17, lineHeight: 24, letterSpacing: -0.3, marginTop: 16 },
   sectionTitle: { color: colors.navy, fontFamily: 'Manrope_800ExtraBold', fontSize: 18, lineHeight: 24, letterSpacing: -0.4, marginTop: 24, marginBottom: 12 },
   bio: { color: colors.muted, fontFamily: 'Manrope_400Regular', fontSize: 14, lineHeight: 22 },
   servicesCard: {
@@ -351,14 +346,10 @@ const styles = StyleSheet.create({
     fontSize: 11,
     lineHeight: 15,
   },
-  topActions: { position: 'absolute', left: 20 },
   closeGlass: { borderRadius: 22, overflow: 'hidden' },
   closeGlassFallback: { backgroundColor: '#FFFFFFEB', borderWidth: 1, borderColor: '#E8ECF2' },
   close: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  scrolledHeader: { position: 'absolute', top: 0, left: 0, right: 0 },
-  scrolledHeaderSurface: { flex: 1, paddingHorizontal: 72, justifyContent: 'center', alignItems: 'center' },
-  scrolledHeaderFallback: { backgroundColor: colors.cream, borderBottomWidth: 1, borderBottomColor: colors.line },
-  headerName: { color: colors.navy, fontFamily: 'Manrope_700Bold', fontSize: 15, lineHeight: 20 },
+  headerName: { flex: 1, textAlign: 'center', marginHorizontal: 12, color: colors.navy, fontFamily: 'Manrope_700Bold', fontSize: 15, lineHeight: 20 },
   bottomWrap: {
     paddingTop: 8,
     paddingHorizontal: 16,

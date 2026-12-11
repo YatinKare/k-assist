@@ -198,7 +198,7 @@ export default function HelperModeScreen({
   return (
     <ScrollView
       style={styles.screen}
-      contentContainerStyle={[styles.content, { paddingBottom: Math.max(insets.bottom, 16) + 8 }]}
+      contentContainerStyle={[styles.content, { paddingBottom: Math.max(insets.bottom, 16) + 92 }]}
     >
       <Text accessibilityRole="header" style={styles.title}>Helper dashboard</Text>
 

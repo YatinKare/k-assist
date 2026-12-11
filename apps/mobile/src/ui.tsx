@@ -1,5 +1,5 @@
 import { Image, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
-import { ArrowUpRight, FileText, GraduationCap, House, Landmark, MapPin, ShoppingBag, Smartphone } from 'lucide-react-native';
+import { FileText, GraduationCap, House, Landmark, MapPin, ShoppingBag, Smartphone } from 'lucide-react-native';
 import { Badge, TouchableRipple } from 'react-native-paper';
 import { colors } from './data';
 import { useCurrency } from './lib/currency';
@@ -85,7 +85,17 @@ export function HelperCard({
           <View style={styles.rowTop}>
             <View style={styles.nameRow}>
               <Text style={styles.name}>{helper.name}</Text>
-              <ArrowUpRight size={17} color={colors.blue} />
+              <View style={styles.priceBlock}>
+                <Text style={styles.price}>
+                  {helper.rate}
+                  <Text style={styles.perHour}> / hr</Text>
+                </Text>
+                {approxRate ? (
+                  <Text style={styles.approxPrice}>
+                    {approxRate} / hr
+                  </Text>
+                ) : null}
+              </View>
             </View>
             <Text style={styles.language}>
               {displayLanguage} · {helper.country}
@@ -100,26 +110,13 @@ export function HelperCard({
               {helper.services.slice(0, 2).join(' · ')}
             </Text>
           )}
-          <View style={styles.priceRow}>
-            <View>
-              <Text style={styles.price}>
-                {helper.rate}
-                <Text style={styles.perHour}> / hr</Text>
+          {isRow && (
+            <View style={styles.availabilityRow}>
+              <Text style={styles.availabilityText}>
+                {helper.availability}
               </Text>
-              {approxRate ? (
-                <Text style={styles.approxPrice}>
-                  {approxRate} / hr
-                </Text>
-              ) : null}
             </View>
-            {isRow && (
-              <View style={styles.availabilityRow}>
-                <Text style={styles.availabilityText}>
-                  {helper.availability}
-                </Text>
-              </View>
-            )}
-          </View>
+          )}
         </View>
       </LiquidGlassSurface>
     </TouchableRipple>
@@ -165,7 +162,8 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
   },
   rowTop: { gap: 4 },
-  nameRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  nameRow: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8 },
+  priceBlock: { alignItems: 'flex-end', flexShrink: 0 },
   name: {
     flex: 1,
     color: colors.navy,
@@ -189,14 +187,6 @@ const styles = StyleSheet.create({
     lineHeight: 16,
   },
   cardService: { color: colors.muted, fontFamily: 'Manrope_500Medium', fontSize: 11, marginTop: 8 },
-  priceRow: {
-    flexWrap: 'wrap',
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-    marginTop: 8,
-  },
   price: { color: colors.navy, fontFamily: 'Manrope_700Bold', fontSize: 14 },
   perHour: { color: colors.muted, fontFamily: 'Manrope_400Regular', fontSize: 11 },
   approxPrice: {
@@ -210,6 +200,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
+    marginTop: 8,
     flexShrink: 1,
   },
   availabilityText: {
