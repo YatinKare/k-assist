@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AccessibilityInfo,
-  ActionSheetIOS,
   ActivityIndicator,
   Image,
   Keyboard,
@@ -36,8 +35,9 @@ import {
 } from 'lucide-react-native';
 import { Calendar } from 'react-native-calendars';
 import type { MarkedDates, Theme } from 'react-native-calendars/src/types';
-import { List, TouchableRipple } from 'react-native-paper';
+import { List } from 'react-native-paper';
 import { colors } from './data';
+import { LiquidGlassSurface } from './lib/liquidGlass';
 import { BANK_TRANSFER_DETAILS } from './lib/bankTransfer';
 import {
   createBooking,
@@ -288,7 +288,6 @@ export default function BookingFlow({
     [dateGroups, selectedDateKey],
   );
   const activeDateKey = activeDateGroup?.dateKey;
-  const slotCount = activeDateGroup?.slots.length ?? 0;
 
   const { markedDates, availableDateKeys } = useMemo(() => {
     const markedDates: MarkedDates = {};
@@ -339,26 +338,6 @@ export default function BookingFlow({
       void Haptics.selectionAsync();
     }
     setSelectedSlotId(slotId);
-  };
-
-  const openTimePicker = () => {
-    if (!activeDateGroup) return;
-    const availableSlots = activeDateGroup.slots;
-    const labels = availableSlots.map(
-      (slot) => `${formatKstTimeShort(slot.startsAt, slot.endsAt)} KST`,
-    );
-    ActionSheetIOS.showActionSheetWithOptions(
-      {
-        title: 'Available times',
-        message: activeDateGroup.chip.label,
-        options: [...labels, 'Cancel'],
-        cancelButtonIndex: labels.length,
-      },
-      (index) => {
-        const slot = availableSlots[index];
-        if (mountedRef.current && slot) handleSelectSlot(slot.id);
-      },
-    );
   };
 
   const handleSelectMode = (mode: MeetingMode) => {
@@ -603,7 +582,7 @@ export default function BookingFlow({
           </View>
         </ScrollView>
 
-        <View
+        <LiquidGlassSurface
           style={[
             styles.bottomStack,
             { paddingBottom: Math.max(insets.bottom, 16) },
@@ -625,7 +604,7 @@ export default function BookingFlow({
           >
             <Text style={styles.secondaryButtonText}>Back to services</Text>
           </Pressable>
-        </View>
+        </LiquidGlassSurface>
       </View>
     );
   }
@@ -928,25 +907,7 @@ export default function BookingFlow({
             <View style={styles.sectionBlock}>
               <View style={styles.sectionHeadingRow}>
                 <Text style={styles.sectionTitle}>Available times</Text>
-                <Text style={styles.captionText}>
-                  {`${activeDateGroup.chip.label} · ${slotCount} ${slotCount === 1 ? 'slot' : 'slots'}`}
-                </Text>
               </View>
-              {Platform.OS === 'ios' ? (
-                <TouchableRipple
-                  style={styles.timePicker}
-                  accessibilityRole="button"
-                  accessibilityHint="Opens the available time options"
-                  testID="booking-time-picker"
-                  onPress={openTimePicker}
-                >
-                  <Text style={styles.timePickerLabel}>
-                    {selectedSlot
-                      ? `${formatKstTimeShort(selectedSlot.startsAt, selectedSlot.endsAt)} KST`
-                      : 'Select a time'}
-                  </Text>
-                </TouchableRipple>
-              ) : (
                 <List.Section style={styles.timeList}>
                   {activeDateGroup.slots.map((slot, index) => {
                     const selected = selectedSlotId === slot.id;
@@ -966,7 +927,6 @@ export default function BookingFlow({
                     );
                   })}
                 </List.Section>
-              )}
             </View>
 
             <View style={styles.sectionBlock}>
@@ -1102,7 +1062,7 @@ const styles = StyleSheet.create({
   content: {
     paddingHorizontal: 20,
     paddingTop: 16,
-    gap: 20,
+    gap: 14,
   },
   confirmContent: { paddingBottom: 16 },
   pinnedContext: {
@@ -1254,23 +1214,6 @@ const styles = StyleSheet.create({
     backgroundColor: colors.white,
     borderWidth: 1,
     borderColor: '#E8ECF2',
-  },
-  timePicker: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    minHeight: 48,
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    borderWidth: 1,
-    borderColor: colors.line,
-    borderRadius: 16,
-    backgroundColor: colors.white,
-  },
-  timePickerLabel: {
-    color: colors.navy,
-    fontFamily: 'Manrope_700Bold',
-    fontSize: 14,
-    textAlign: 'center',
   },
   timeList: {
     marginVertical: 0,

@@ -216,7 +216,7 @@ export function formatMeetingMode(mode: MeetingMode): string {
     case 'video':
       return 'Video call';
     case 'chat':
-      return 'Chat';
+      return 'Online';
   }
 }
 
