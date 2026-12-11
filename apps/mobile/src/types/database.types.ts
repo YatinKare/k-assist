@@ -7,7 +7,25 @@ export type Database = {
   __InternalSupabase: {
     PostgrestVersion: '14.18'
   }
-  "public": {
+  "graphql_public": {
+          Tables: {
+            [_ in never]: never
+          }
+          Views: {
+            [_ in never]: never
+          }
+          Functions: {
+            "graphql":
+{ Args: { "extensions"?: Json,"operationName"?: string,"query"?: string,"variables"?: Json }; Returns: Json
+                           }
+          }
+          Enums: {
+            [_ in never]: never
+          }
+          CompositeTypes: {
+            [_ in never]: never
+          }
+        },"public": {
           Tables: {
             "bookings": {
                   Row: {
@@ -50,6 +68,38 @@ isOneToOne: false
       columns: ["service_id"]
 isOneToOne: false
       referencedRelation: "services"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"direct_messages": {
+                  Row: {
+                    "body": string,"created_at": string,"helper_id": string,"id": string,"seeker_id": string,"sender_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "body": string,"created_at"?: string,"helper_id": string,"id"?: string,"seeker_id": string,"sender_id": string
+                  }
+                  Update: {
+                    "body"?: string,"created_at"?: string,"helper_id"?: string,"id"?: string,"seeker_id"?: string,"sender_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "direct_messages_helper_id_fkey"
+      columns: ["helper_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "direct_messages_seeker_id_fkey"
+      columns: ["seeker_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "direct_messages_sender_id_fkey"
+      columns: ["sender_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
       referencedColumns: ["id"]
     }
                   ]
@@ -255,7 +305,11 @@ export type CompositeTypes<
   : never
 
 export const Constants = {
-  "public": {
+  "graphql_public": {
+          Enums: {
+            
+          }
+        },"public": {
           Enums: {
             "booking_status": ["pending", "confirmed", "in_progress", "completed", "cancelled", "declined"],"meeting_mode": ["in_person", "video", "chat"],"payment_method": ["bank_transfer", "toss"],"payment_status": ["pending", "confirmed", "failed", "refunded"],"profile_role": ["seeker", "helper"]
           }

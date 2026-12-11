@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, Alert, Animated, Image, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { AccessibilityInfo, Animated, Image, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 import { ArrowLeft, ArrowUpRight, CheckCircle2, Circle, Globe2, Heart, MapPin, MessageCircle } from 'lucide-react-native';
@@ -17,6 +17,7 @@ type ProfileProps = {
   reserving: boolean;
   onClose: () => void;
   onReserve: (offering: HelperOffering) => void;
+  onMessage: () => void;
 };
 
 export default function Profile({
@@ -25,6 +26,7 @@ export default function Profile({
   reserving,
   onClose,
   onReserve,
+  onMessage,
 }: ProfileProps) {
   const insets = useSafeAreaInsets();
   const { currency, openPicker } = useCurrency();
@@ -231,13 +233,12 @@ export default function Profile({
             fallbackStyle={styles.contactFallback}
           >
             <TouchableRipple
+              testID="profile-message-button"
               accessibilityRole="button"
               accessibilityLabel="Contact helper"
               onPress={() => {
-                Alert.alert(
-                  'Reserve a time first',
-                  `Pick a time slot with ${helper.name} and add a note for anything you want to discuss.`,
-                );
+                void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                onMessage();
               }}
               style={styles.contact}
             >

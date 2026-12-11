@@ -80,13 +80,6 @@ type DateGroup = {
   slots: AvailabilitySlot[];
 };
 
-const starterMessages = [
-  'First time in Busan',
-  "I'll bring my documents",
-  'Happy to meet 5 min early',
-  'Need counter translation',
-];
-
 const meetingModeIcons = { in_person: MapPin, video: Video, chat: MessageCircle };
 
 const calendarTheme: Theme = {
@@ -218,7 +211,6 @@ export default function BookingFlow({
   );
   const [meetingLocation, setMeetingLocation] = useState('');
   const [meetingLocationError, setMeetingLocationError] = useState<string | null>(null);
-  const [seekerNotes, setSeekerNotes] = useState('');
 
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -392,16 +384,6 @@ export default function BookingFlow({
     setMeetingLocationError(null);
   };
 
-  const handleToggleStarter = (message: string) => {
-    void Haptics.selectionAsync();
-    setSeekerNotes(current => {
-      const lines = current.split('\n');
-      const otherLines = lines.filter(line => line.trim().toLowerCase() !== message.toLowerCase());
-      if (otherLines.length !== lines.length) return otherLines.join('\n').trimEnd();
-      return current.trim() ? `${current.trimEnd()}\n${message}` : message;
-    });
-  };
-
   const handleSubmitBooking = async () => {
     if (!selectedSlot || submitting) return;
     const trimmedLocation = meetingLocation.trim();
@@ -425,7 +407,6 @@ export default function BookingFlow({
         priceKrw: offering.priceKrw,
         meetingMode,
         meetingLocation: meetingMode === 'in_person' ? trimmedLocation : undefined,
-        seekerNotes,
       }, session);
       if (!mountedRef.current || session.signal.aborted) return;
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
@@ -666,7 +647,6 @@ export default function BookingFlow({
       ...(area ? [`Cafe near ${area}`] : []),
       'Gwangan Station',
     ])];
-    const noteLines = seekerNotes.split('\n').map(line => line.trim().toLowerCase());
 
     return (
       <View style={styles.screen} accessibilityViewIsModal>
@@ -726,8 +706,8 @@ export default function BookingFlow({
               </View>
             ) : null}
 
-            <View style={[styles.card, styles.fieldCard]}>
-              {meetingMode === 'in_person' ? (
+            {meetingMode === 'in_person' ? (
+              <View style={[styles.card, styles.fieldCard]}>
                 <View style={styles.inputGroup}>
                   <View style={styles.inputHeaderRow}>
                     <Text style={styles.inputLabel}>Meeting spot</Text>
@@ -771,39 +751,8 @@ export default function BookingFlow({
                     </Text>
                   ) : null}
                 </View>
-              ) : null}
-
-              <View style={styles.inputGroup}>
-                <View style={styles.inputHeaderRow}>
-                  <Text style={styles.inputLabel}>Note for {helperFirstName}</Text>
-                  <Text style={styles.optionalTag}>Optional</Text>
-                </View>
-                <View style={styles.suggestionRow}>
-                  {starterMessages.map(message => (
-                    <SuggestionChip
-                      key={message}
-                      label={message}
-                      selected={noteLines.includes(message.toLowerCase())}
-                      onPress={() => handleToggleStarter(message)}
-                    />
-                  ))}
-                </View>
-                <TextInput
-                  testID="booking-note-input"
-                  value={seekerNotes}
-                  onChangeText={setSeekerNotes}
-                  placeholder="Share what you need help with"
-                  placeholderTextColor="#94A3B8"
-                  accessibilityLabel={`Note for ${helperFirstName} (optional)`}
-                  multiline
-                  numberOfLines={3}
-                  returnKeyType="done"
-                  submitBehavior="blurAndSubmit"
-                  textAlignVertical="top"
-                  style={[styles.textInput, styles.multilineInput]}
-                />
               </View>
-            </View>
+            ) : null}
 
             <View style={styles.proposalCard} testID="booking-proposal-preview">
               <View style={styles.proposalHeader}>
@@ -812,9 +761,6 @@ export default function BookingFlow({
               </View>
               <View style={styles.proposalBubble}>
                 <Text style={styles.proposalText}>{proposalMessage}</Text>
-                {seekerNotes.trim() ? (
-                  <Text style={styles.proposalText}>{seekerNotes.trim()}</Text>
-                ) : null}
               </View>
             </View>
 
@@ -1437,11 +1383,6 @@ const styles = StyleSheet.create({
     fontFamily: 'Manrope_700Bold',
     fontSize: 11,
   },
-  optionalTag: {
-    color: colors.muted,
-    fontFamily: 'Manrope_500Medium',
-    fontSize: 11,
-  },
   textInput: {
     backgroundColor: colors.cream,
     borderWidth: 1,
@@ -1497,10 +1438,6 @@ const styles = StyleSheet.create({
   },
   suggestionTextSelected: {
     color: colors.white,
-  },
-  multilineInput: {
-    minHeight: 84,
-    paddingTop: 10,
   },
   proposalCard: {
     backgroundColor: colors.white,
