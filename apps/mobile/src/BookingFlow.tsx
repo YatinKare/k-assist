@@ -54,10 +54,12 @@ import {
   formatMeetingMode,
 } from './lib/format';
 import { useCurrency } from './lib/currency';
+import type { BookingSession } from './lib/supabase';
 
 export type BookingFlowProps = {
   helper: HelperProfile;
   offering: HelperOffering;
+  session: BookingSession;
   onBackToProfile: () => void;
   onBookingCreated: (booking: BookingRecord) => void;
   onViewBookings: () => void;
@@ -187,6 +189,7 @@ function SuggestionChip({
 export default function BookingFlow({
   helper,
   offering,
+  session,
   onBackToProfile,
   onBookingCreated,
   onViewBookings,
@@ -403,14 +406,14 @@ export default function BookingFlow({
         meetingMode,
         meetingLocation: meetingMode === 'in_person' ? trimmedLocation : undefined,
         seekerNotes,
-      });
-      if (!mountedRef.current) return;
+      }, session);
+      if (!mountedRef.current || session.signal.aborted) return;
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       onBookingCreated(created);
       setConfirmedBooking(created);
       setStep('confirmed');
     } catch (error) {
-      if (!mountedRef.current) return;
+      if (!mountedRef.current || session.signal.aborted) return;
       const message =
         error instanceof Error ? error.message : 'Could not save your booking. Please try again.';
       setSubmitError(message);

@@ -1,7 +1,7 @@
 import type { ImageSourcePropType } from 'react-native';
 import type { Database } from '../types/database.types';
 import { formatKrw, getKstDateKey } from './format';
-import { ensureAnonymousSession, getSupabaseClient } from './supabase';
+import { getSupabaseClient, type BookingSession } from './supabase';
 
 export type MeetingMode = Database['public']['Enums']['meeting_mode'];
 export type BookingStatus = Database['public']['Enums']['booking_status'];
@@ -63,6 +63,8 @@ export type AvailabilitySlot = {
 
 export type BookingRecord = {
   id: string;
+  seekerId: string;
+  sessionUserId: string;
   referenceCode: string;
   status: BookingStatus;
   paymentMethod: PaymentMethod;
@@ -121,6 +123,7 @@ function getHelperImage(slug: string | null | undefined): ImageSourcePropType {
 
 const BOOKING_SELECT = `
   id,
+  seeker_id,
   reference_code,
   status,
   payment_method,
@@ -150,6 +153,7 @@ const BOOKING_SELECT = `
 
 type RawJoinedBooking = {
   id: string;
+  seeker_id: string;
   reference_code: string;
   status: BookingStatus;
   payment_method: PaymentMethod;
@@ -177,10 +181,12 @@ type RawJoinedBooking = {
   } | null;
 };
 
-function mapBookingRecord(row: RawJoinedBooking): BookingRecord {
+function mapBookingRecord(row: RawJoinedBooking, sessionUserId: string): BookingRecord {
   const helperSlug = row.helper?.slug ?? '';
   return {
     id: row.id,
+    seekerId: row.seeker_id,
+    sessionUserId,
     referenceCode: row.reference_code,
     status: row.status,
     paymentMethod: row.payment_method,
@@ -338,14 +344,37 @@ export async function fetchAvailableSlots(helperId: string): Promise<Availabilit
   }));
 }
 
-export async function createBooking(input: CreateBookingInput): Promise<BookingRecord> {
+function assertActiveSession(session: BookingSession) {
+  if (session.signal.aborted) {
+    throw new Error('Your session changed. Open your bookings again to continue.');
+  }
+}
+
+async function getBookingAuthorization(session: BookingSession): Promise<string> {
+  assertActiveSession(session);
+  const { data, error } = await getSupabaseClient().auth.getSession();
+  if (error) throw error;
+  assertActiveSession(session);
+
+  if (data.session?.user.id !== session.userId || !!data.session.user.is_anonymous !== session.isAnonymous) {
+    throw new Error('Your session changed. Open your bookings again to continue.');
+  }
+  // Bind the request to this identity even if the shared client switches sessions before dispatch.
+  return `Bearer ${data.session.access_token}`;
+}
+
+export async function createBooking(
+  input: CreateBookingInput,
+  session: BookingSession,
+): Promise<BookingRecord> {
   const client = getSupabaseClient();
-  const session = await ensureAnonymousSession();
+  const authorization = await getBookingAuthorization(session);
+  assertActiveSession(session);
 
   const { data, error } = await client
     .from('bookings')
     .insert({
-      seeker_id: session.user.id,
+      seeker_id: session.userId,
       helper_id: input.helperId,
       service_id: input.serviceId,
       helper_service_id: input.helperServiceId,
@@ -359,8 +388,11 @@ export async function createBooking(input: CreateBookingInput): Promise<BookingR
       payment_method: 'bank_transfer',
     })
     .select(BOOKING_SELECT)
+    .setHeader('Authorization', authorization)
+    .abortSignal(session.signal)
     .single();
 
+  assertActiveSession(session);
   if (error) {
     if (
       error.code === '23505' ||
@@ -371,35 +403,50 @@ export async function createBooking(input: CreateBookingInput): Promise<BookingR
     throw new Error(`Failed to create booking: ${error.message}`);
   }
 
-  return mapBookingRecord(data as unknown as RawJoinedBooking);
+  return mapBookingRecord(data as unknown as RawJoinedBooking, session.userId);
 }
 
-export async function fetchMyBookings(): Promise<BookingRecord[]> {
+export async function fetchMyBookings(session: BookingSession): Promise<BookingRecord[]> {
   const client = getSupabaseClient();
-  await ensureAnonymousSession();
+  const authorization = await getBookingAuthorization(session);
+  assertActiveSession(session);
 
   const { data, error } = await client
     .from('bookings')
     .select(BOOKING_SELECT)
+    .setHeader('Authorization', authorization)
+    .abortSignal(session.signal)
     .order('created_at', { ascending: false });
 
+  assertActiveSession(session);
   if (error) {
     throw new Error(`Failed to load your bookings: ${error.message}`);
   }
 
-  return ((data ?? []) as unknown as RawJoinedBooking[]).map(mapBookingRecord);
+  return ((data ?? []) as unknown as RawJoinedBooking[]).map(row => mapBookingRecord(row, session.userId));
 }
 
-export async function cancelBooking(bookingId: string): Promise<void> {
+export async function cancelBooking(booking: BookingRecord, session: BookingSession): Promise<void> {
+  if (booking.sessionUserId !== session.userId) {
+    throw new Error('Your session changed. Open your bookings again to continue.');
+  }
   const client = getSupabaseClient();
-  await ensureAnonymousSession();
+  const authorization = await getBookingAuthorization(session);
+  assertActiveSession(session);
 
-  const { error } = await client
+  const { data, error } = await client
     .from('bookings')
     .update({ status: 'cancelled' })
-    .eq('id', bookingId);
+    .eq('id', booking.id)
+    .eq('seeker_id', booking.seekerId)
+    .select('id')
+    .setHeader('Authorization', authorization)
+    .abortSignal(session.signal)
+    .maybeSingle();
 
+  assertActiveSession(session);
   if (error) {
     throw new Error(`Failed to cancel booking: ${error.message}`);
   }
+  if (!data) throw new Error('This booking is no longer available. Refresh your bookings and try again.');
 }

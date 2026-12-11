@@ -14,6 +14,7 @@ import { useReducedMotion } from './useReducedMotion';
 type ProfileProps = {
   helper: HelperProfile;
   initialServiceId?: string;
+  reserving: boolean;
   onClose: () => void;
   onReserve: (offering: HelperOffering) => void;
 };
@@ -21,6 +22,7 @@ type ProfileProps = {
 export default function Profile({
   helper,
   initialServiceId,
+  reserving,
   onClose,
   onReserve,
 }: ProfileProps) {
@@ -293,6 +295,8 @@ export default function Profile({
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Reserve a time"
+              accessibilityState={{ disabled: reserving, busy: reserving }}
+              disabled={reserving}
               onPress={() => {
                 if (!selectedOffering) return;
                 void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
@@ -300,7 +304,7 @@ export default function Profile({
               }}
               style={styles.reserve}
             >
-              <Text style={styles.reserveText}>Reserve a time</Text>
+              <Text style={styles.reserveText}>{reserving ? 'Opening…' : 'Reserve a time'}</Text>
               <ArrowUpRight size={17} color="white" />
             </Pressable>
           </LiquidGlassSurface>

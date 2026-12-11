@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Keyboard, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
-import { CalendarCheck, ChevronDown, Compass, Globe2, MapPin, Store } from 'lucide-react-native';
+import { CalendarCheck, ChevronDown, Compass, Globe2, MapPin, Store, UserRound } from 'lucide-react-native';
 import {
   useFonts,
   Manrope_400Regular,
@@ -13,14 +13,13 @@ import {
   Manrope_800ExtraBold,
 } from '@expo-google-fonts/manrope';
 import { colors, onboardingProfile } from './src/data';
-import { cancelBooking, fetchCatalog, fetchMyBookings } from './src/lib/bookingApi';
+import { fetchCatalog } from './src/lib/bookingApi';
 import { CurrencyPickerOverlay, CurrencyProvider, useCurrency } from './src/lib/currency';
 import { LiquidGlassGroup, LiquidGlassSurface, useLiquidGlassAvailable } from './src/lib/liquidGlass';
-import { isSupabaseConfigured } from './src/lib/supabase';
+import { isSupabaseConfigured, type BookingSession } from './src/lib/supabase';
 import type {
   AppRoleMode,
   AppTab,
-  BookingRecord,
   HelperOffering,
   HelperProfile,
   OpenHelper,
@@ -31,6 +30,9 @@ import HelperModeScreen from './src/HelperModeScreen';
 import MyBookingsScreen from './src/MyBookingsScreen';
 import Profile from './src/Profile';
 import BookingFlow from './src/BookingFlow';
+import AccountScreen from './src/AccountScreen';
+import { useAuthSession } from './src/useAuthSession';
+import { useBookings } from './src/useBookings';
 
 const MISSING_SUPABASE_MESSAGE =
   'Supabase is not configured. Set EXPO_PUBLIC_SUPABASE_URL and EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY in apps/mobile/.env.';
@@ -40,30 +42,39 @@ const roleOptions = [
   { mode: 'helper', label: 'Helper', Icon: Store },
 ] as const;
 
+type OpenProfile = { helper: HelperProfile; service: ServiceItem };
+
 function Shell() {
   const insets = useSafeAreaInsets();
   const liquidGlassAvailable = useLiquidGlassAvailable();
   const { currency, pickerVisible, openPicker, closePicker } = useCurrency();
   const [roleMode, setRoleMode] = useState<AppRoleMode>('seeker');
   const [activeTab, setActiveTab] = useState<AppTab>('services');
+  const auth = useAuthSession();
+  const { bookingSession, session, pending, startBookingSession } = auth;
+  const { cache, loadBookings, addBooking, cancel } = useBookings(bookingSession);
+  const bookings = cache?.bookings ?? [];
+  const bookingsLoading = session === undefined || pending !== null
+    || (!!bookingSession && (!cache || cache.loading));
+  const bookingsError = isSupabaseConfigured ? cache?.error ?? null : MISSING_SUPABASE_MESSAGE;
+  const signedInUser = session && !session.user.is_anonymous ? session.user : null;
 
   const [services, setServices] = useState<ServiceItem[]>([]);
   const [helpers, setHelpers] = useState<HelperProfile[]>([]);
   const [catalogLoading, setCatalogLoading] = useState(true);
   const [catalogError, setCatalogError] = useState<string | null>(null);
 
-  const [bookings, setBookings] = useState<BookingRecord[]>([]);
-  const [bookingsLoading, setBookingsLoading] = useState(true);
-  const [bookingsRefreshing, setBookingsRefreshing] = useState(false);
-  const [bookingsError, setBookingsError] = useState<string | null>(null);
-  const [highlightBookingId, setHighlightBookingId] = useState<string | null>(null);
-
-  const [profile, setProfile] = useState<{
-    helper: HelperProfile;
-    service: ServiceItem;
+  const [profile, setProfile] = useState<OpenProfile | null>(null);
+  const profileOpenRef = useRef<OpenProfile | null>(null);
+  const reservingProfile = useRef<OpenProfile | null>(null);
+  const [reservation, setReservation] = useState<{
+    offering: HelperOffering;
+    session: BookingSession;
   } | null>(null);
-  const profileOpenRef = useRef(false);
-  const [bookingOffering, setBookingOffering] = useState<HelperOffering | null>(null);
+  const activeReservation = bookingSession
+    && reservation?.session === bookingSession && !bookingSession.signal.aborted
+    ? reservation
+    : null;
 
   const [fontsLoaded, fontError] = useFonts({
     Manrope_400Regular,
@@ -94,57 +105,54 @@ function Shell() {
     }
   }, []);
 
-  const loadBookings = useCallback(async (isRefresh = false) => {
-    if (!isSupabaseConfigured) {
-      setBookingsError(MISSING_SUPABASE_MESSAGE);
-      setBookingsLoading(false);
-      setBookingsRefreshing(false);
-      return;
-    }
-    if (isRefresh) {
-      setBookingsRefreshing(true);
-    } else {
-      setBookingsLoading(true);
-    }
-    setBookingsError(null);
-    try {
-      const result = await fetchMyBookings();
-      setBookings(result);
-    } catch (error) {
-      const message =
-        error instanceof Error ? error.message : 'Unable to load your bookings right now.';
-      setBookingsError(message);
-    } finally {
-      setBookingsLoading(false);
-      setBookingsRefreshing(false);
-    }
-  }, []);
-
   useEffect(() => {
     void loadCatalog();
-    void loadBookings(false);
-  }, [loadCatalog, loadBookings]);
+  }, [loadCatalog]);
 
   const closeProfile = useCallback(() => {
-    profileOpenRef.current = false;
-    setBookingOffering(null);
+    profileOpenRef.current = null;
+    setReservation(null);
     setProfile(null);
   }, []);
 
   const open: OpenHelper = useCallback((helper, service) => {
     if (profileOpenRef.current) return;
-    profileOpenRef.current = true;
+    const opened = { helper, service };
+    profileOpenRef.current = opened;
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    setProfile({ helper, service });
+    setProfile(opened);
   }, []);
+
+  const handleReserve = useCallback(async (offering: HelperOffering) => {
+    const opened = profileOpenRef.current;
+    if (!opened || reservingProfile.current || offering.helperId !== opened.helper.id) return;
+    reservingProfile.current = opened;
+
+    try {
+      const bookingSession = await startBookingSession();
+      if (profileOpenRef.current === opened && !bookingSession.signal.aborted) {
+        setReservation({ offering, session: bookingSession });
+      }
+    } catch (error) {
+      if (profileOpenRef.current === opened) {
+        Alert.alert(
+          'Couldn’t open booking',
+          error instanceof Error ? error.message : 'Please try again.',
+        );
+      }
+    } finally {
+      reservingProfile.current = null;
+    }
+  }, [startBookingSession]);
 
   const handleSelectTab = useCallback(
     (tab: AppTab) => {
       if (tab === activeTab) return;
+      if (activeTab === 'account') Keyboard.dismiss();
       void Haptics.selectionAsync();
       setActiveTab(tab);
       if (tab === 'bookings') {
-        void loadBookings(false);
+        void loadBookings();
       }
     },
     [activeTab, loadBookings],
@@ -152,51 +160,30 @@ function Shell() {
 
   const handleSelectRole = (mode: AppRoleMode) => {
     if (mode === roleMode) return;
+    if (activeTab === 'account') Keyboard.dismiss();
     void Haptics.selectionAsync();
     setRoleMode(mode);
   };
 
-  const handleBookingCreated = useCallback(
-    (created: BookingRecord) => {
-      setBookings(prev => [created, ...prev.filter(item => item.id !== created.id)]);
-      setHighlightBookingId(created.id);
-      void loadBookings(false);
-    },
-    [loadBookings],
-  );
-
   const handleViewBookings = useCallback(() => {
-    profileOpenRef.current = false;
-    setBookingOffering(null);
-    setProfile(null);
+    closeProfile();
     setActiveTab('bookings');
-    void loadBookings(false);
-  }, [loadBookings]);
+  }, [closeProfile]);
 
   const handleDoneToServices = useCallback(() => {
-    profileOpenRef.current = false;
-    setBookingOffering(null);
-    setProfile(null);
+    closeProfile();
     setActiveTab('services');
-  }, []);
-
-  const handleCancelBooking = useCallback(
-    async (bookingId: string) => {
-      await cancelBooking(bookingId);
-      await loadBookings(false);
-    },
-    [loadBookings],
-  );
+  }, [closeProfile]);
 
   const handleModalRequestClose = useCallback(() => {
     if (pickerVisible) {
       closePicker();
-    } else if (bookingOffering) {
-      setBookingOffering(null);
+    } else if (activeReservation) {
+      setReservation(null);
     } else {
       closeProfile();
     }
-  }, [pickerVisible, closePicker, bookingOffering, closeProfile]);
+  }, [pickerVisible, closePicker, activeReservation, closeProfile]);
 
   if (!fontsLoaded && !fontError) {
     return (
@@ -303,16 +290,28 @@ function Shell() {
             onRetry={() => void loadCatalog()}
             onOpen={open}
           />
-        ) : (
+        ) : activeTab === 'bookings' ? (
           <MyBookingsScreen
+            key={bookingSession?.userId ?? 'guest'}
             bookings={bookings}
             loading={bookingsLoading}
-            refreshing={bookingsRefreshing}
+            refreshing={cache?.refreshing ?? false}
             error={bookingsError}
-            highlightBookingId={highlightBookingId}
+            highlightBookingId={cache?.highlightBookingId}
             onRefresh={() => void loadBookings(true)}
-            onCancelBooking={handleCancelBooking}
+            onCancelBooking={cancel}
             onBrowseServices={() => handleSelectTab('services')}
+          />
+        ) : (
+          <AccountScreen
+            accountEmail={signedInUser?.email}
+            signedIn={!!signedInUser}
+            guestSession={!!session?.user.is_anonymous}
+            loading={session === undefined}
+            pending={pending}
+            configured={isSupabaseConfigured}
+            onAuthenticate={auth.authenticate}
+            onSignOut={auth.signOut}
           />
         )}
       </View>
@@ -411,6 +410,31 @@ function Shell() {
                 My bookings
               </Text>
             </Pressable>
+            <Pressable
+              accessibilityRole="tab"
+              accessibilityState={{ selected: activeTab === 'account' }}
+              accessibilityLabel="Account"
+              onPress={() => handleSelectTab('account')}
+              style={({ pressed }) => [
+                styles.tabItem,
+                activeTab === 'account' && styles.tabItemActive,
+                pressed && styles.tabPressed,
+              ]}
+            >
+              <UserRound
+                size={20}
+                color={activeTab === 'account' ? colors.blue : colors.muted}
+                strokeWidth={activeTab === 'account' ? 2.2 : 1.8}
+              />
+              <Text
+                style={[
+                  styles.tabLabel,
+                  activeTab === 'account' && styles.tabLabelActive,
+                ]}
+              >
+                Account
+              </Text>
+            </Pressable>
           </LiquidGlassSurface>
         </View>
       )}
@@ -430,14 +454,16 @@ function Shell() {
               helper={profile.helper}
               initialServiceId={profile.service.id}
               onClose={closeProfile}
-              onReserve={setBookingOffering}
+              reserving={pending === 'guest'}
+              onReserve={offering => void handleReserve(offering)}
             />
-            {bookingOffering && (
+            {activeReservation && (
               <BookingFlow
                 helper={profile.helper}
-                offering={bookingOffering}
-                onBackToProfile={() => setBookingOffering(null)}
-                onBookingCreated={handleBookingCreated}
+                offering={activeReservation.offering}
+                session={activeReservation.session}
+                onBackToProfile={() => setReservation(null)}
+                onBookingCreated={addBooking}
                 onViewBookings={handleViewBookings}
                 onDoneToServices={handleDoneToServices}
               />

@@ -1,0 +1,145 @@
+appId: com.yatinkare.kassist
+tags:
+  - ios-simulator-only
+  - auth
+  - supabase
+---
+- evalScript: "${output.metroPort = (typeof METRO_PORT !== 'undefined' && METRO_PORT) ? METRO_PORT : '8081'}"
+- evalScript: "${if (typeof AUTH_EMAIL === 'undefined' || !AUTH_EMAIL || typeof AUTH_PASSWORD === 'undefined' || !AUTH_PASSWORD) { throw new Error('AUTH_EMAIL and AUTH_PASSWORD env parameters are required'); }}"
+
+# 1. Launch fresh guest session
+- launchApp:
+    clearState: true
+- openLink: "com.yatinkare.kassist://expo-development-client/?url=http%3A%2F%2F127.0.0.1%3A${output.metroPort}"
+- tapOn:
+    text: "Open"
+    optional: true
+- tapOn:
+    text: "http://(localhost|127\\.0\\.0\\.1):${output.metroPort}"
+    optional: true
+- tapOn:
+    text: "Got it!"
+    optional: true
+- tapOn:
+    text: "Continue"
+    optional: true
+- tapOn:
+    text: "Close"
+    optional: true
+
+- extendedWaitUntil:
+    visible: "What can we help with\\?"
+    timeout: 120000
+- waitForAnimationToEnd
+
+# 2. Open Account tab and verify guest sign-in form
+- tapOn: "Account"
+- extendedWaitUntil:
+    visible: "Sign in"
+    timeout: 10000
+- assertVisible:
+    id: "auth-email-input"
+- assertVisible:
+    id: "auth-password-input"
+- assertVisible:
+    id: "auth-submit"
+- assertVisible:
+    id: "auth-show-sign-up"
+
+# 3. Verify sign-up form toggle and return to sign-in
+- tapOn:
+    id: "auth-show-sign-up"
+- extendedWaitUntil:
+    visible: "Create an account"
+    timeout: 10000
+- assertVisible:
+    id: "auth-email-input"
+- assertVisible:
+    id: "auth-password-input"
+- assertVisible:
+    id: "auth-submit"
+- assertVisible:
+    id: "auth-show-sign-in"
+- tapOn:
+    id: "auth-show-sign-in"
+- extendedWaitUntil:
+    visible: "Sign in"
+    timeout: 10000
+- assertVisible:
+    id: "auth-show-sign-up"
+
+# 4. Sign in with AUTH_EMAIL and AUTH_PASSWORD
+- tapOn:
+    id: "auth-email-input"
+- inputText: "${AUTH_EMAIL}"
+- tapOn:
+    id: "auth-password-input"
+- inputText: "${AUTH_PASSWORD}"
+- scrollUntilVisible:
+    element:
+      id: "auth-submit"
+    direction: DOWN
+- tapOn:
+    id: "auth-submit"
+
+- extendedWaitUntil:
+    visible:
+      id: "auth-account-email"
+    timeout: 20000
+- assertVisible: "${AUTH_EMAIL}"
+- assertVisible:
+    id: "auth-sign-out"
+- assertNotVisible:
+    id: "auth-email-input"
+
+# 5. Relaunch app without clearing state and verify persisted session
+- launchApp:
+    clearState: false
+    stopApp: true
+- openLink: "com.yatinkare.kassist://expo-development-client/?url=http%3A%2F%2F127.0.0.1%3A${output.metroPort}"
+- tapOn:
+    text: "Open"
+    optional: true
+- tapOn:
+    text: "http://(localhost|127\\.0\\.0\\.1):${output.metroPort}"
+    optional: true
+- tapOn:
+    text: "Got it!"
+    optional: true
+- tapOn:
+    text: "Continue"
+    optional: true
+- tapOn:
+    text: "Close"
+    optional: true
+
+- extendedWaitUntil:
+    visible: "What can we help with\\?"
+    timeout: 120000
+- waitForAnimationToEnd
+
+- tapOn: "Account"
+- extendedWaitUntil:
+    visible:
+      id: "auth-account-email"
+    timeout: 15000
+- assertVisible: "${AUTH_EMAIL}"
+- assertVisible:
+    id: "auth-sign-out"
+
+# 6. Sign out and verify return to guest state
+- tapOn:
+    id: "auth-sign-out"
+- extendedWaitUntil:
+    visible:
+      id: "auth-email-input"
+    timeout: 15000
+- assertVisible: "Sign in"
+- assertVisible:
+    id: "auth-password-input"
+- assertVisible:
+    id: "auth-submit"
+- assertVisible:
+    id: "auth-show-sign-up"
+- assertNotVisible:
+    id: "auth-sign-out"
