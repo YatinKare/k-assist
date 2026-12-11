@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AccessibilityInfo,
+  ActionSheetIOS,
   ActivityIndicator,
   Image,
   Keyboard,
@@ -33,6 +34,7 @@ import {
 } from 'lucide-react-native';
 import { Calendar } from 'react-native-calendars';
 import type { MarkedDates, Theme } from 'react-native-calendars/src/types';
+import { List, TouchableRipple } from 'react-native-paper';
 import { colors } from './data';
 import { BANK_TRANSFER_DETAILS } from './lib/bankTransfer';
 import {
@@ -318,15 +320,6 @@ export default function BookingFlow({
     return { markedDates, availableDateKeys };
   }, [activeDateKey, dateGroups]);
 
-  const slotRows = useMemo<AvailabilitySlot[][]>(() => {
-    const activeSlots = activeDateGroup?.slots ?? [];
-    const rows: AvailabilitySlot[][] = [];
-    for (let i = 0; i < activeSlots.length; i += 2) {
-      rows.push(activeSlots.slice(i, i + 2));
-    }
-    return rows;
-  }, [activeDateGroup]);
-
   const selectedSlot = useMemo(
     () => slots.find((slot) => slot.id === selectedSlotId) ?? null,
     [slots, selectedSlotId],
@@ -347,6 +340,26 @@ export default function BookingFlow({
       void Haptics.selectionAsync();
     }
     setSelectedSlotId(slotId);
+  };
+
+  const openTimePicker = () => {
+    if (!activeDateGroup) return;
+    const availableSlots = activeDateGroup.slots;
+    const labels = availableSlots.map(
+      (slot) => `${formatKstTimeShort(slot.startsAt, slot.endsAt)} KST`,
+    );
+    ActionSheetIOS.showActionSheetWithOptions(
+      {
+        title: 'Available times',
+        message: activeDateGroup.chip.label,
+        options: [...labels, 'Cancel'],
+        cancelButtonIndex: labels.length,
+      },
+      (index) => {
+        const slot = availableSlots[index];
+        if (mountedRef.current && slot) handleSelectSlot(slot.id);
+      },
+    );
   };
 
   const handleSelectMode = (mode: MeetingMode) => {
@@ -927,39 +940,41 @@ export default function BookingFlow({
                   {`${activeDateGroup.chip.label} · ${slotCount} ${slotCount === 1 ? 'slot' : 'slots'}`}
                 </Text>
               </View>
-              <View style={styles.slotGrid}>
-                {slotRows.map((row, rowIndex) => (
-                  <View key={rowIndex} style={styles.slotRow}>
-                    {row.map((slot, slotIndex) => {
-                      const index = rowIndex * 2 + slotIndex;
-                      const active = selectedSlotId === slot.id;
-                      const rangeLabel = formatKstTimeShort(slot.startsAt, slot.endsAt);
-                      return (
-                        <Pressable
-                          key={slot.id}
-                          testID={`booking-slot-${index}`}
-                          accessibilityRole="button"
-                          accessibilityState={{ selected: active }}
-                          accessibilityLabel={`${rangeLabel} KST`}
-                          onPress={() => handleSelectSlot(slot.id)}
-                          style={({ pressed }) => [
-                            styles.slotTile,
-                            active && styles.slotTileActive,
-                            pressed && styles.pressed,
-                          ]}
-                        >
-                          <Clock size={14} color={active ? colors.white : colors.muted} />
-                          <Text style={[styles.slotTime, active && styles.slotTimeActive]}>
-                            {rangeLabel}{' '}
-                            <Text style={[styles.slotSub, active && styles.slotSubActive]}>KST</Text>
-                          </Text>
-                        </Pressable>
-                      );
-                    })}
-                    {row.length === 1 ? <View style={styles.slotSpacer} /> : null}
-                  </View>
-                ))}
-              </View>
+              {Platform.OS === 'ios' ? (
+                <TouchableRipple
+                  style={styles.timePicker}
+                  accessibilityRole="button"
+                  accessibilityHint="Opens the available time options"
+                  testID="booking-time-picker"
+                  onPress={openTimePicker}
+                >
+                  <Text style={styles.timePickerLabel}>
+                    {selectedSlot
+                      ? `${formatKstTimeShort(selectedSlot.startsAt, selectedSlot.endsAt)} KST`
+                      : 'Select a time'}
+                  </Text>
+                </TouchableRipple>
+              ) : (
+                <List.Section style={styles.timeList}>
+                  {activeDateGroup.slots.map((slot, index) => {
+                    const selected = selectedSlotId === slot.id;
+                    return (
+                      <List.Item
+                        key={slot.id}
+                        testID={`booking-slot-${index}`}
+                        title={`${formatKstTimeShort(slot.startsAt, slot.endsAt)} KST`}
+                        titleNumberOfLines={0}
+                        accessibilityRole="radio"
+                        accessibilityState={{ checked: selected }}
+                        right={selected ? () => (
+                          <CheckCircle2 size={20} color={colors.blue} />
+                        ) : undefined}
+                        onPress={() => handleSelectSlot(slot.id)}
+                      />
+                    );
+                  })}
+                </List.Section>
+              )}
             </View>
 
             <View style={styles.sectionBlock}>
@@ -1248,50 +1263,30 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#E8ECF2',
   },
-  slotGrid: {
-    gap: 12,
-  },
-  slotRow: {
-    flexDirection: 'row',
-    gap: 12,
-  },
-  slotTile: {
-    flex: 1,
-    flexDirection: 'row',
+  timePicker: {
     alignItems: 'center',
-    minHeight: 56,
+    justifyContent: 'center',
+    minHeight: 48,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderWidth: 1,
+    borderColor: colors.line,
     borderRadius: 16,
     backgroundColor: colors.white,
-    borderWidth: 1,
-    borderColor: '#E8ECF2',
-    paddingHorizontal: 10,
-    paddingVertical: 10,
-    gap: 8,
   },
-  slotTileActive: {
-    backgroundColor: colors.blue,
-    borderColor: colors.blue,
-  },
-  slotSpacer: {
-    flex: 1,
-  },
-  slotTime: {
-    flexShrink: 1,
+  timePickerLabel: {
     color: colors.navy,
     fontFamily: 'Manrope_700Bold',
     fontSize: 14,
-    lineHeight: 19,
+    textAlign: 'center',
   },
-  slotTimeActive: {
-    color: colors.white,
-  },
-  slotSub: {
-    color: colors.muted,
-    fontFamily: 'Manrope_500Medium',
-    fontSize: 11,
-  },
-  slotSubActive: {
-    color: 'rgba(255,255,255,0.8)',
+  timeList: {
+    marginVertical: 0,
+    borderRadius: 16,
+    backgroundColor: colors.white,
+    borderWidth: 1,
+    borderColor: colors.line,
+    overflow: 'hidden',
   },
   modeRow: {
     flexDirection: 'row',
