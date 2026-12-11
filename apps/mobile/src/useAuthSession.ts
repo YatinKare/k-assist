@@ -22,10 +22,13 @@ export function useAuthSession() {
 
   const publish = useCallback((session: AuthState['session'], pending: PendingAuthAction) => {
     const user = pending === null || pending === 'guest' ? session?.user : undefined;
+    const userEmail = user ? (user.is_anonymous ? null : (user.email ?? null)) : null;
     let bookingSession = current.current.bookingSession;
 
     if (bookingSession && (
-      bookingSession.userId !== user?.id || bookingSession.isAnonymous !== !!user?.is_anonymous
+      bookingSession.userId !== user?.id ||
+      bookingSession.isAnonymous !== !!user?.is_anonymous ||
+      (bookingSession.email ?? null) !== userEmail
     )) {
       bookingController.current?.abort();
       bookingController.current = null;
@@ -35,7 +38,12 @@ export function useAuthSession() {
     if (user && !bookingSession) {
       const controller = new AbortController();
       bookingController.current = controller;
-      bookingSession = { userId: user.id, isAnonymous: !!user.is_anonymous, signal: controller.signal };
+      bookingSession = {
+        userId: user.id,
+        isAnonymous: !!user.is_anonymous,
+        email: userEmail,
+        signal: controller.signal,
+      };
     }
 
     const next = { session, bookingSession, pending };

@@ -25,6 +25,8 @@ import {
   ChevronRight,
   Clock,
   Landmark,
+  Mail,
+  MailCheck,
   MapPin,
   MessageCircle,
   Plus,
@@ -38,8 +40,10 @@ import { BANK_TRANSFER_DETAILS } from './lib/bankTransfer';
 import {
   createBooking,
   fetchAvailableSlots,
+  sendBookingConfirmationEmail,
   type AvailabilitySlot,
   type BookingRecord,
+  type EmailConfirmationResult,
   type HelperOffering,
   type HelperProfile,
   type MeetingMode,
@@ -217,6 +221,9 @@ export default function BookingFlow({
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [confirmedBooking, setConfirmedBooking] = useState<BookingRecord | null>(null);
+  const [emailConfirmation, setEmailConfirmation] = useState<
+    'idle' | 'sending' | EmailConfirmationResult
+  >('idle');
 
   const availableModes = useMemo<MeetingMode[]>(
     () => (offering.meetingModes.length > 0 ? offering.meetingModes : ['in_person']),
@@ -412,6 +419,14 @@ export default function BookingFlow({
       onBookingCreated(created);
       setConfirmedBooking(created);
       setStep('confirmed');
+      if (!session.isAnonymous && session.email?.trim()) {
+        setEmailConfirmation('sending');
+        void sendBookingConfirmationEmail(created.id, session).then((result) => {
+          if (mountedRef.current && !session.signal.aborted) {
+            setEmailConfirmation(result);
+          }
+        });
+      }
     } catch (error) {
       if (!mountedRef.current || session.signal.aborted) return;
       const message =
@@ -459,6 +474,37 @@ export default function BookingFlow({
             <Text style={styles.heroSubtitle}>
               Your booking is saved. Send the bank transfer below to complete payment.
             </Text>
+            {!session.isAnonymous && session.email?.trim() && emailConfirmation !== 'idle' ? (
+              <View
+                testID="booking-email-confirmation-notice"
+                style={[
+                  styles.emailNotice,
+                  emailConfirmation !== 'sending' && emailConfirmation.status === 'sent'
+                    ? styles.emailNoticeSent
+                    : styles.emailNoticeInfo,
+                ]}
+              >
+                {emailConfirmation !== 'sending' && emailConfirmation.status === 'sent' ? (
+                  <MailCheck size={15} color="#3C8768" strokeWidth={2} />
+                ) : (
+                  <Mail size={15} color={colors.blue} strokeWidth={2} />
+                )}
+                <Text
+                  style={[
+                    styles.emailNoticeText,
+                    emailConfirmation !== 'sending' && emailConfirmation.status === 'sent'
+                      ? styles.emailNoticeTextSent
+                      : styles.emailNoticeTextInfo,
+                  ]}
+                >
+                  {emailConfirmation === 'sending'
+                    ? `Sending confirmation to ${session.email}…`
+                    : emailConfirmation.status === 'sent'
+                      ? `Confirmation email sent to ${emailConfirmation.email}`
+                      : `Saved to ${emailConfirmation.email ?? session.email} · Email confirmation unavailable right now`}
+                </Text>
+              </View>
+            ) : null}
           </View>
 
           <View style={styles.card}>
@@ -1583,6 +1629,37 @@ const styles = StyleSheet.create({
     lineHeight: 20,
     textAlign: 'center',
     marginTop: 6,
+  },
+  emailNotice: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 12,
+    borderWidth: 1,
+    maxWidth: '100%',
+  },
+  emailNoticeInfo: {
+    backgroundColor: '#F0F7FF',
+    borderColor: '#D6E6FA',
+  },
+  emailNoticeSent: {
+    backgroundColor: '#EEF6F1',
+    borderColor: '#CDE5D8',
+  },
+  emailNoticeText: {
+    flexShrink: 1,
+    fontFamily: 'Manrope_600SemiBold',
+    fontSize: 12,
+    lineHeight: 17,
+  },
+  emailNoticeTextInfo: {
+    color: colors.navy,
+  },
+  emailNoticeTextSent: {
+    color: '#2B684F',
   },
   refLabel: {
     color: colors.muted,

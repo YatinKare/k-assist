@@ -11,6 +11,7 @@ export const isSupabaseConfigured: boolean = Boolean(supabaseUrl && supabasePubl
 export type BookingSession = {
   userId: string;
   isAnonymous: boolean;
+  email?: string | null;
   signal: AbortSignal;
 };
 
