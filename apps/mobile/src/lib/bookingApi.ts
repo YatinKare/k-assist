@@ -450,3 +450,75 @@ export async function cancelBooking(booking: BookingRecord, session: BookingSess
   }
   if (!data) throw new Error('This booking is no longer available. Refresh your bookings and try again.');
 }
+
+export type EmailConfirmationResult =
+  | { status: 'sent'; email: string; messageId?: string }
+  | { status: 'skipped'; reason: 'guest' | 'provider_not_configured' | 'unavailable'; email?: string }
+  | { status: 'failed'; email?: string };
+
+export async function sendBookingConfirmationEmail(
+  bookingId: string,
+  session: BookingSession,
+): Promise<EmailConfirmationResult> {
+  const sessionEmail = session.email?.trim() ?? '';
+  if (session.isAnonymous || !sessionEmail) {
+    return { status: 'skipped', reason: 'guest' };
+  }
+
+  try {
+    const client = getSupabaseClient();
+    const authorization = await getBookingAuthorization(session);
+    assertActiveSession(session);
+
+    const { data, error } = await client.functions.invoke('send-booking-confirmation', {
+      body: { bookingId },
+      headers: { Authorization: authorization },
+    });
+
+    assertActiveSession(session);
+    if (error) {
+      return { status: 'skipped', reason: 'unavailable', email: sessionEmail };
+    }
+
+    const payload = (typeof data === 'string' ? JSON.parse(data) : data) as {
+      status?: string;
+      email?: string;
+      messageId?: string;
+      reason?: string;
+    } | null;
+
+    if (payload?.status === 'sent') {
+      return {
+        status: 'sent',
+        email: payload.email || sessionEmail,
+        ...(payload.messageId ? { messageId: payload.messageId } : {}),
+      };
+    }
+
+    if (payload?.status === 'skipped') {
+      if (payload.reason === 'provider_not_configured') {
+        return {
+          status: 'skipped',
+          reason: 'provider_not_configured',
+          email: payload.email || sessionEmail,
+        };
+      }
+      return {
+        status: 'skipped',
+        reason: 'unavailable',
+        email: payload.email || sessionEmail,
+      };
+    }
+
+    if (payload?.status === 'failed') {
+      return {
+        status: 'failed',
+        email: payload.email || sessionEmail,
+      };
+    }
+
+    return { status: 'skipped', reason: 'unavailable', email: sessionEmail };
+  } catch {
+    return { status: 'skipped', reason: 'unavailable', email: sessionEmail };
+  }
+}
