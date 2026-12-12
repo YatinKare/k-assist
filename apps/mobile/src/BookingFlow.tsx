@@ -38,6 +38,7 @@ import { Calendar } from 'react-native-calendars';
 import type { MarkedDates, Theme } from 'react-native-calendars/src/types';
 import { List, TouchableRipple } from 'react-native-paper';
 import { colors } from './data';
+import { LiquidGlassGroup, LiquidGlassSurface } from './lib/liquidGlass';
 import { BANK_TRANSFER_DETAILS } from './lib/bankTransfer';
 import {
   createBooking,
@@ -199,6 +200,7 @@ export default function BookingFlow({
   onDoneToServices,
 }: BookingFlowProps) {
   const insets = useSafeAreaInsets();
+  const bottomInset = Math.max(insets.bottom, 16);
   const { currency } = useCurrency();
   const mountedRef = useRef(true);
   const meetingLocationInputRef = useRef<TextInput>(null);
@@ -479,7 +481,7 @@ export default function BookingFlow({
             styles.confirmedContent,
             {
               paddingTop: insets.top + 24,
-              paddingBottom: Math.max(insets.bottom, 16) + 144,
+              paddingBottom: bottomInset + 144,
             },
           ]}
           showsVerticalScrollIndicator={false}
@@ -628,29 +630,28 @@ export default function BookingFlow({
           </View>
         </ScrollView>
 
-        <View
-          style={[
-            styles.bottomStack,
-            { paddingBottom: Math.max(insets.bottom, 16) },
-          ]}
-        >
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="View My bookings"
-            onPress={onViewBookings}
-            style={({ pressed }) => [styles.primaryFullButton, pressed && styles.pressed]}
-          >
-            <Text style={styles.primaryButtonText}>View My bookings</Text>
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Back to services"
-            onPress={onDoneToServices}
-            style={({ pressed }) => [styles.secondaryFullButton, pressed && styles.pressed]}
-          >
-            <Text style={styles.secondaryButtonText}>Back to services</Text>
-          </Pressable>
-        </View>
+        <LiquidGlassGroup pointerEvents="box-none" spacing={8} style={[styles.bottomStack, { bottom: bottomInset }]}>
+          <LiquidGlassSurface isInteractive tintColor="#2E6FF229" style={styles.confirmedAction}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="View My bookings"
+              onPress={onViewBookings}
+              style={({ pressed }) => [styles.confirmedButton, pressed && styles.pressed]}
+            >
+              <Text style={[styles.secondaryButtonText, styles.confirmedPrimaryText]}>View My bookings</Text>
+            </Pressable>
+          </LiquidGlassSurface>
+          <LiquidGlassSurface isInteractive style={styles.confirmedAction}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Back to services"
+              onPress={onDoneToServices}
+              style={({ pressed }) => [styles.confirmedButton, pressed && styles.pressed]}
+            >
+              <Text style={styles.secondaryButtonText}>Back to services</Text>
+            </Pressable>
+          </LiquidGlassSurface>
+        </LiquidGlassGroup>
       </View>
     );
   }
@@ -707,145 +708,141 @@ export default function BookingFlow({
           style={styles.flex}
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         >
-          <ScrollView
-            style={styles.scroll}
-            contentContainerStyle={[styles.content, styles.confirmContent]}
-            keyboardDismissMode="on-drag"
-            keyboardShouldPersistTaps="handled"
-            showsVerticalScrollIndicator={false}
-          >
-            {submitError ? (
-              <View style={styles.errorBanner} accessibilityRole="alert">
-                <View style={styles.errorBannerTop}>
-                  <AlertCircle size={18} color="#B91C1C" strokeWidth={2} />
-                  <Text style={styles.errorBannerText}>{submitError}</Text>
-                </View>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="Pick another time"
-                  onPress={handlePickAnotherTime}
-                  style={({ pressed }) => [styles.errorActionButton, pressed && styles.pressed]}
-                >
-                  <Text style={styles.errorActionText}>Pick another time</Text>
-                </Pressable>
-              </View>
-            ) : null}
-
-            {meetingMode === 'in_person' ? (
-              <View style={[styles.card, styles.fieldCard]}>
-                <View style={styles.inputGroup}>
-                  <View style={styles.inputHeaderRow}>
-                    <Text style={styles.inputLabel}>Meeting spot</Text>
-                    <View style={styles.requiredBadge}>
-                      <Text style={styles.requiredBadgeText}>Required</Text>
-                    </View>
-                  </View>
-                  <View style={styles.suggestionRow}>
-                    {suggestedSpots.map(spot => (
-                      <SuggestionChip
-                        key={spot}
-                        label={spot}
-                        selected={location.toLowerCase() === spot.toLowerCase()}
-                        onPress={() => handleSelectMeetingLocation(spot)}
-                      />
-                    ))}
-                  </View>
-                  <TextInput
-                    ref={meetingLocationInputRef}
-                    testID="booking-meeting-spot-input"
-                    value={meetingLocation}
-                    onChangeText={(text) => {
-                      setMeetingLocation(text);
-                      if (meetingLocationError && text.trim()) {
-                        setMeetingLocationError(null);
-                      }
-                    }}
-                    placeholder={`e.g. Seomyeon Station or ${helper.area}`}
-                    placeholderTextColor="#94A3B8"
-                    accessibilityLabel="Meeting spot"
-                    returnKeyType="done"
-                    onSubmitEditing={Keyboard.dismiss}
-                    style={[
-                      styles.textInput,
-                      meetingLocationError ? styles.textInputError : null,
-                    ]}
-                  />
-                  {meetingLocationError ? (
-                    <Text style={styles.inputErrorText} accessibilityRole="alert">
-                      {meetingLocationError}
-                    </Text>
-                  ) : null}
-                </View>
-              </View>
-            ) : null}
-
-            <View style={styles.proposalCard} testID="booking-proposal-preview">
-              <View style={styles.proposalHeader}>
-                <MessageCircle size={17} color={colors.blue} />
-                <Text style={styles.cardHeadingInline}>Message to {helperFirstName}</Text>
-              </View>
-              <View style={styles.proposalBubble}>
-                <Text style={styles.proposalText}>{proposalMessage}</Text>
-              </View>
-            </View>
-
-            <View style={styles.card}>
-              <View style={styles.bankHeaderRow}>
-                <View style={styles.bankIconWrap}>
-                  <Landmark size={18} color={colors.blue} strokeWidth={1.8} />
-                </View>
-                <Text style={styles.cardHeadingInline}>Bank transfer</Text>
-              </View>
-              <Text style={styles.transferAccount} selectable>
-                {BANK_TRANSFER_DETAILS.bankName} · {BANK_TRANSFER_DETAILS.accountNumber}
-              </Text>
-              <Text style={styles.transferHolder}>{BANK_TRANSFER_DETAILS.accountHolder}</Text>
-              <Text style={styles.transferMemo}>
-                After reserving, use your <Text style={styles.transferMemoCode}>KA-XXXXXX</Text>{' '}
-                booking reference as the transfer memo.
-              </Text>
-            </View>
-          </ScrollView>
-
-          <View
-            style={[
-              styles.bottomBar,
-              styles.confirmBottomBar,
-              { paddingBottom: Math.max(insets.bottom, 16) },
-            ]}
-          >
-            <View style={styles.bottomLeft}>
-              <Text style={styles.bottomPrice} numberOfLines={1}>
-                {formatKrw(offering.priceKrw)}
-                {approxOfferingPrice ? (
-                  <Text style={styles.bottomPriceApprox}> {approxOfferingPrice}</Text>
-                ) : null}
-              </Text>
-              <Text style={styles.bottomSubtext} numberOfLines={1}>
-                Bank transfer · Pending
-              </Text>
-            </View>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={submitting ? 'Saving booking' : 'Confirm and reserve'}
-              accessibilityState={{ disabled: submitting, busy: submitting }}
-              disabled={submitting}
-              onPress={() => void handleSubmitBooking()}
-              style={({ pressed }) => [
-                styles.primaryButton,
-                submitting && styles.buttonDisabled,
-                pressed && !submitting && styles.pressed,
-              ]}
+          <View style={styles.flex}>
+            <ScrollView
+              style={styles.scroll}
+              contentContainerStyle={[styles.content, { paddingBottom: bottomInset + 88 }]}
+              keyboardDismissMode="on-drag"
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator={false}
             >
-              {submitting ? (
-                <>
-                  <ActivityIndicator size="small" color={colors.white} />
-                  <Text style={styles.primaryButtonText}>Saving...</Text>
-                </>
-              ) : (
-                <Text style={styles.primaryButtonText}>Confirm & reserve</Text>
-              )}
-            </Pressable>
+              {submitError ? (
+                <View style={styles.errorBanner} accessibilityRole="alert">
+                  <View style={styles.errorBannerTop}>
+                    <AlertCircle size={18} color="#B91C1C" strokeWidth={2} />
+                    <Text style={styles.errorBannerText}>{submitError}</Text>
+                  </View>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Pick another time"
+                    onPress={handlePickAnotherTime}
+                    style={({ pressed }) => [styles.errorActionButton, pressed && styles.pressed]}
+                  >
+                    <Text style={styles.errorActionText}>Pick another time</Text>
+                  </Pressable>
+                </View>
+              ) : null}
+
+              {meetingMode === 'in_person' ? (
+                <View style={[styles.card, styles.fieldCard]}>
+                  <View style={styles.inputGroup}>
+                    <View style={styles.inputHeaderRow}>
+                      <Text style={styles.inputLabel}>Meeting spot</Text>
+                      <View style={styles.requiredBadge}>
+                        <Text style={styles.requiredBadgeText}>Required</Text>
+                      </View>
+                    </View>
+                    <View style={styles.suggestionRow}>
+                      {suggestedSpots.map(spot => (
+                        <SuggestionChip
+                          key={spot}
+                          label={spot}
+                          selected={location.toLowerCase() === spot.toLowerCase()}
+                          onPress={() => handleSelectMeetingLocation(spot)}
+                        />
+                      ))}
+                    </View>
+                    <TextInput
+                      ref={meetingLocationInputRef}
+                      testID="booking-meeting-spot-input"
+                      value={meetingLocation}
+                      onChangeText={(text) => {
+                        setMeetingLocation(text);
+                        if (meetingLocationError && text.trim()) {
+                          setMeetingLocationError(null);
+                        }
+                      }}
+                      placeholder={`e.g. Seomyeon Station or ${helper.area}`}
+                      placeholderTextColor="#94A3B8"
+                      accessibilityLabel="Meeting spot"
+                      returnKeyType="done"
+                      onSubmitEditing={Keyboard.dismiss}
+                      style={[
+                        styles.textInput,
+                        meetingLocationError ? styles.textInputError : null,
+                      ]}
+                    />
+                    {meetingLocationError ? (
+                      <Text style={styles.inputErrorText} accessibilityRole="alert">
+                        {meetingLocationError}
+                      </Text>
+                    ) : null}
+                  </View>
+                </View>
+              ) : null}
+
+              <View style={styles.proposalCard} testID="booking-proposal-preview">
+                <View style={styles.proposalHeader}>
+                  <MessageCircle size={17} color={colors.blue} />
+                  <Text style={styles.cardHeadingInline}>Message to {helperFirstName}</Text>
+                </View>
+                <View style={styles.proposalBubble}>
+                  <Text style={styles.proposalText}>{proposalMessage}</Text>
+                </View>
+              </View>
+
+              <View style={styles.card}>
+                <View style={styles.bankHeaderRow}>
+                  <View style={styles.bankIconWrap}>
+                    <Landmark size={18} color={colors.blue} strokeWidth={1.8} />
+                  </View>
+                  <Text style={styles.cardHeadingInline}>Bank transfer</Text>
+                </View>
+                <Text style={styles.transferAccount} selectable>
+                  {BANK_TRANSFER_DETAILS.bankName} · {BANK_TRANSFER_DETAILS.accountNumber}
+                </Text>
+                <Text style={styles.transferHolder}>{BANK_TRANSFER_DETAILS.accountHolder}</Text>
+                <Text style={styles.transferMemo}>
+                  After reserving, use your <Text style={styles.transferMemoCode}>KA-XXXXXX</Text>{' '}
+                  booking reference as the transfer memo.
+                </Text>
+              </View>
+            </ScrollView>
+
+            <LiquidGlassSurface isInteractive style={[styles.bottomBar, { bottom: bottomInset }]}>
+              <View style={styles.bottomLeft}>
+                <Text style={styles.bottomPrice} numberOfLines={1}>
+                  {formatKrw(offering.priceKrw)}
+                  {approxOfferingPrice ? (
+                    <Text style={styles.bottomPriceApprox}> {approxOfferingPrice}</Text>
+                  ) : null}
+                </Text>
+                <Text style={styles.bottomSubtext} numberOfLines={1}>
+                  Bank transfer · Pending
+                </Text>
+              </View>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={submitting ? 'Saving booking' : 'Confirm and reserve'}
+                accessibilityState={{ disabled: submitting, busy: submitting }}
+                disabled={submitting}
+                onPress={() => void handleSubmitBooking()}
+                style={({ pressed }) => [
+                  styles.primaryButton,
+                  submitting && styles.buttonDisabled,
+                  pressed && !submitting && styles.pressed,
+                ]}
+              >
+                {submitting ? (
+                  <>
+                    <ActivityIndicator size="small" color={colors.white} />
+                    <Text style={styles.primaryButtonText}>Saving...</Text>
+                  </>
+                ) : (
+                  <Text style={styles.primaryButtonText}>Confirm & reserve</Text>
+                )}
+              </Pressable>
+            </LiquidGlassSurface>
           </View>
         </KeyboardAvoidingView>
       </View>
@@ -877,7 +874,7 @@ export default function BookingFlow({
         style={styles.scroll}
         contentContainerStyle={[
           styles.content,
-          { paddingBottom: Math.max(insets.bottom, 16) + 104 },
+          { paddingBottom: bottomInset + 88 },
         ]}
         showsVerticalScrollIndicator={false}
       >
@@ -1027,12 +1024,7 @@ export default function BookingFlow({
         )}
       </ScrollView>
 
-      <View
-        style={[
-          styles.bottomBar,
-          { paddingBottom: Math.max(insets.bottom, 16) },
-        ]}
-      >
+      <LiquidGlassSurface isInteractive style={[styles.bottomBar, { bottom: bottomInset }]}>
         <View style={styles.bottomLeft}>
           <Text
             style={selectedSlot ? styles.bottomPreview : styles.bottomPrompt}
@@ -1066,7 +1058,7 @@ export default function BookingFlow({
         >
           <Text style={styles.primaryButtonText}>Continue</Text>
         </Pressable>
-      </View>
+      </LiquidGlassSurface>
     </View>
   );
 }
@@ -1129,7 +1121,6 @@ const styles = StyleSheet.create({
     paddingTop: 16,
     gap: 20,
   },
-  confirmContent: { paddingBottom: 16 },
   pinnedContext: {
     paddingHorizontal: 20,
     paddingTop: 12,
@@ -1673,20 +1664,16 @@ const styles = StyleSheet.create({
   },
   bottomBar: {
     position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
-    backgroundColor: '#F7F6F2FA',
-    borderTopWidth: 1,
-    borderTopColor: colors.line,
+    left: 16,
+    right: 16,
+    borderRadius: 24,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 12,
-    paddingTop: 12,
-    paddingHorizontal: 20,
+    padding: 8,
+    paddingLeft: 14,
   },
-  confirmBottomBar: { position: 'relative' },
   bottomLeft: {
     flex: 1,
     gap: 2,
@@ -1747,32 +1734,19 @@ const styles = StyleSheet.create({
   },
   bottomStack: {
     position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
-    backgroundColor: '#F7F6F2FA',
-    borderTopWidth: 1,
-    borderTopColor: colors.line,
-    paddingTop: 12,
-    paddingHorizontal: 20,
+    left: 16,
+    right: 16,
     gap: 8,
   },
-  primaryFullButton: {
-    height: 48,
-    borderRadius: 16,
-    backgroundColor: colors.blue,
+  confirmedAction: { borderRadius: 24 },
+  confirmedButton: {
+    minHeight: 46,
+    paddingVertical: 8,
+    paddingHorizontal: 16,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  secondaryFullButton: {
-    height: 44,
-    borderRadius: 16,
-    backgroundColor: colors.white,
-    borderWidth: 1,
-    borderColor: '#E8ECF2',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
+  confirmedPrimaryText: { color: '#1B50B5' },
   secondaryButtonText: {
     color: colors.navy,
     fontFamily: 'Manrope_700Bold',

@@ -49,13 +49,7 @@ export function HelperCard({
       onPress={() => onOpen(helper)}
       style={[styles.card, isRow && styles.row, isFeature && styles.feature]}
     >
-      <LiquidGlassSurface
-        glassEffectStyle="regular"
-        isInteractive
-        tintColor="#FFFFFFCC"
-        style={[styles.cardSurface, isRow && styles.rowSurface]}
-        fallbackStyle={[styles.cardFallback, isRow && styles.rowFallback]}
-      >
+      <View style={[styles.cardSurface, isRow && styles.rowSurface]}>
         <View
           style={{
             width: photoWidth,
@@ -73,9 +67,7 @@ export function HelperCard({
             <LiquidGlassSurface
               pointerEvents="none"
               glassEffectStyle="regular"
-              tintColor="#FFFFFFA8"
               style={styles.photoBadge}
-              fallbackStyle={styles.photoBadgeFallback}
             >
               <Badge size={18} numberOfLines={0} style={styles.badgeText}>{helper.availability}</Badge>
             </LiquidGlassSurface>
@@ -118,7 +110,7 @@ export function HelperCard({
             </View>
           )}
         </View>
-      </LiquidGlassSurface>
+      </View>
     </TouchableRipple>
   );
 }
@@ -134,6 +126,7 @@ const styles = StyleSheet.create({
   },
   feature: { width: 'auto', marginHorizontal: 20, borderRadius: 24 },
   cardSurface: {
+    backgroundColor: colors.white,
     borderRadius: 24,
     paddingBottom: 2,
     overflow: 'hidden',
@@ -145,10 +138,6 @@ const styles = StyleSheet.create({
     padding: 12,
     paddingBottom: 12,
     borderRadius: 16,
-  },
-  cardFallback: { backgroundColor: colors.white },
-  rowFallback: {
-    backgroundColor: colors.white,
     borderWidth: 1,
     borderColor: '#E8ECF2',
   },
@@ -222,7 +211,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
   },
-  photoBadgeFallback: { backgroundColor: '#FFFFFFED' },
   badgeText: {
     backgroundColor: 'transparent',
     color: colors.navy,

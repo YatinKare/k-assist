@@ -422,9 +422,7 @@ export default function OnboardingFlow({
                 <LiquidGlassSurface
                   glassEffectStyle="regular"
                   isInteractive
-                  tintColor="#FFFFFFB8"
                   style={styles.roleGlassButtonSurface}
-                  fallbackStyle={styles.roleGlassButtonFallback}
                 >
                   <Pressable
                     testID="onboarding-choose-seeker"
@@ -439,9 +437,7 @@ export default function OnboardingFlow({
                 <LiquidGlassSurface
                   glassEffectStyle="regular"
                   isInteractive
-                  tintColor="#FFFFFFB8"
                   style={styles.roleGlassButtonSurface}
-                  fallbackStyle={styles.roleGlassButtonFallback}
                 >
                   <Pressable
                     testID="onboarding-choose-helper"
@@ -748,17 +744,6 @@ const styles = StyleSheet.create({
   roleGlassButtonSurface: {
     width: '100%',
     borderRadius: 18,
-    overflow: 'hidden',
-  },
-  roleGlassButtonFallback: {
-    backgroundColor: 'rgba(255, 255, 255, 0.78)',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.92)',
-    shadowColor: '#18315B',
-    shadowOpacity: 0.08,
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 3,
   },
   roleGlassButton: {
     width: '100%',

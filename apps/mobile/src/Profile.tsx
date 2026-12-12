@@ -33,6 +33,8 @@ export default function Profile({
   const { fontScale, width } = useWindowDimensions();
   const isLargeText = fontScale >= 1.3 || width < 360;
   const scrollY = useRef(new Animated.Value(0)).current;
+  const [bottomHeight, setBottomHeight] = useState(0);
+  const bottomInset = Math.max(insets.bottom, 12);
   const [saved, setSaved] = useState(false);
   const [selectedOfferingId, setSelectedOfferingId] = useState<string | null>(() => {
     if (initialServiceId) {
@@ -55,19 +57,22 @@ export default function Profile({
   }, [helper.name]);
   return (
     <View style={styles.screen} accessibilityViewIsModal>
-      <View style={[styles.topBar, { paddingTop: insets.top + 8 }]}>
+      <LiquidGlassGroup
+        pointerEvents="box-none"
+        spacing={8}
+        style={[styles.topBar, { top: insets.top + 8 }]}
+      >
         <LiquidGlassSurface
           glassEffectStyle="regular"
           isInteractive
-          tintColor="#FFFFFFA8"
           style={styles.closeGlass}
-          fallbackStyle={styles.closeGlassFallback}
         >
           <TouchableRipple accessibilityRole="button" accessibilityLabel="Back to helpers" onPress={onClose} style={styles.close}>
             <ArrowLeft size={20} color={colors.navy} />
           </TouchableRipple>
         </LiquidGlassSurface>
         <Animated.Text
+          pointerEvents="none"
           numberOfLines={1}
           style={[
             styles.headerName,
@@ -79,9 +84,7 @@ export default function Profile({
         <LiquidGlassSurface
           glassEffectStyle="regular"
           isInteractive
-          tintColor={saved ? '#DCE8FFB8' : '#FFFFFFA8'}
           style={styles.saveGlass}
-          fallbackStyle={styles.saveFallback}
         >
           <TouchableRipple
             accessibilityRole="button"
@@ -93,11 +96,14 @@ export default function Profile({
             <Heart size={20} color={colors.blue} fill={saved ? colors.blue : 'transparent'} strokeWidth={1.7} />
           </TouchableRipple>
         </LiquidGlassSurface>
-      </View>
+      </LiquidGlassGroup>
       <Animated.ScrollView
         showsVerticalScrollIndicator={false}
         style={styles.scroll}
-        contentContainerStyle={{ paddingBottom: 16 }}
+        contentContainerStyle={{
+          paddingTop: insets.top + 60,
+          paddingBottom: bottomInset + Math.max(bottomHeight, 54) + 16,
+        }}
         scrollEventThrottle={16}
         onScroll={Animated.event([{ nativeEvent: { contentOffset: { y: scrollY } } }], { useNativeDriver: true })}
       >
@@ -187,98 +193,96 @@ export default function Profile({
           </Card>
         </View>
       </Animated.ScrollView>
-      <View style={[styles.bottomWrap, { paddingBottom: Math.max(insets.bottom, 12) }]}>
-        <LiquidGlassGroup spacing={10} style={styles.bottomGroup}>
-          <LiquidGlassSurface
-            glassEffectStyle="regular"
-            isInteractive
-            tintColor="#FFFFFFC8"
-            style={[styles.rateGlass, isLargeText && styles.rateGlassStacked]}
-            fallbackStyle={styles.rateFallback}
+      <LiquidGlassGroup
+        pointerEvents="box-none"
+        spacing={10}
+        style={[styles.bottomGroup, { bottom: bottomInset }]}
+        onLayout={event => setBottomHeight(event.nativeEvent.layout.height)}
+      >
+        <LiquidGlassSurface
+          glassEffectStyle="regular"
+          isInteractive
+          style={[styles.rateGlass, isLargeText && styles.rateGlassStacked]}
+        >
+          <TouchableRipple
+            testID="profile-currency-button"
+            accessibilityRole="button"
+            accessibilityLabel={`Price ${formatKrw(activePriceKrw)}${approxActivePrice ? `, ${approxActivePrice}` : ''}. Tap to change currency`}
+            onPress={() => {
+              void Haptics.selectionAsync();
+              openPicker();
+            }}
+            style={styles.rate}
           >
-            <TouchableRipple
-              testID="profile-currency-button"
-              accessibilityRole="button"
-              accessibilityLabel={`Price ${formatKrw(activePriceKrw)}${approxActivePrice ? `, ${approxActivePrice}` : ''}. Tap to change currency`}
-              onPress={() => {
-                void Haptics.selectionAsync();
-                openPicker();
-              }}
-              style={styles.rate}
-            >
-              <View>
-                <Text style={styles.rateValue}>
-                  {selectedOffering ? formatKrw(selectedOffering.priceKrw) : helper.rate}
-                </Text>
-                <Text style={styles.rateUnit}>
-                  {approxActivePrice ? `${approxActivePrice} · ` : ''}
-                  {durationLabel}
-                </Text>
-              </View>
-            </TouchableRipple>
-          </LiquidGlassSurface>
-          <LiquidGlassSurface
-            glassEffectStyle="regular"
-            isInteractive
-            tintColor="#FFFFFFC8"
-            style={styles.contactGlass}
-            fallbackStyle={styles.contactFallback}
+            <View>
+              <Text style={styles.rateValue}>
+                {selectedOffering ? formatKrw(selectedOffering.priceKrw) : helper.rate}
+              </Text>
+              <Text style={styles.rateUnit}>
+                {approxActivePrice ? `${approxActivePrice} · ` : ''}
+                {durationLabel}
+              </Text>
+            </View>
+          </TouchableRipple>
+        </LiquidGlassSurface>
+        <LiquidGlassSurface
+          glassEffectStyle="regular"
+          isInteractive
+          style={styles.contactGlass}
+        >
+          <TouchableRipple
+            testID="profile-message-button"
+            accessibilityRole="button"
+            accessibilityLabel="Contact helper"
+            onPress={() => {
+              void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+              onMessage();
+            }}
+            style={styles.contact}
           >
-            <TouchableRipple
-              testID="profile-message-button"
-              accessibilityRole="button"
-              accessibilityLabel="Contact helper"
-              onPress={() => {
-                void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                onMessage();
-              }}
-              style={styles.contact}
-            >
-              <MessageCircle size={20} color={colors.blue} />
-            </TouchableRipple>
-          </LiquidGlassSurface>
-          <LiquidGlassSurface
-            glassEffectStyle="regular"
-            isInteractive
-            tintColor="#2E6FF2EB"
-            style={[styles.reserveGlass, isLargeText && styles.reserveGlassStacked]}
-            fallbackStyle={styles.reserveFallback}
+            <MessageCircle size={20} color={colors.blue} />
+          </TouchableRipple>
+        </LiquidGlassSurface>
+        <LiquidGlassSurface
+          glassEffectStyle="regular"
+          isInteractive
+          tintColor="#2E6FF229"
+          style={[styles.reserveGlass, isLargeText && styles.reserveGlassStacked]}
+          fallbackStyle={styles.reserveFallback}
+        >
+          <TouchableRipple
+            accessibilityRole="button"
+            accessibilityLabel="Reserve a time"
+            accessibilityState={{ disabled: reserveDisabled, busy: reserving }}
+            disabled={reserveDisabled}
+            onPress={() => {
+              if (!selectedOffering) return;
+              void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+              onReserve(selectedOffering);
+            }}
+            style={styles.reserve}
           >
-            <TouchableRipple
-              accessibilityRole="button"
-              accessibilityLabel="Reserve a time"
-              accessibilityState={{ disabled: reserveDisabled, busy: reserving }}
-              disabled={reserveDisabled}
-              onPress={() => {
-                if (!selectedOffering) return;
-                void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                onReserve(selectedOffering);
-              }}
-              style={styles.reserve}
-            >
-              <View style={styles.reserveContent}>
-                <Text style={styles.reserveText}>{reserving ? 'Opening…' : 'Reserve a time'}</Text>
-                <ArrowUpRight size={17} color="white" />
-              </View>
-            </TouchableRipple>
-          </LiquidGlassSurface>
-        </LiquidGlassGroup>
-      </View>
+            <View style={styles.reserveContent}>
+              <Text style={styles.reserveText}>{reserving ? 'Opening…' : 'Reserve a time'}</Text>
+              <ArrowUpRight size={17} color={colors.blue} />
+            </View>
+          </TouchableRipple>
+        </LiquidGlassSurface>
+      </LiquidGlassGroup>
     </View>
   );
 }
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.cream },
   scroll: { flex: 1 },
-  topBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20, paddingBottom: 8, backgroundColor: colors.cream },
-  body: { backgroundColor: colors.cream, paddingTop: 12, paddingHorizontal: 20, paddingBottom: 16 },
+  topBar: { position: 'absolute', zIndex: 1, left: 20, right: 20, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  body: { paddingTop: 12, paddingHorizontal: 20, paddingBottom: 16 },
   headerRow: { flexDirection: 'row', alignItems: 'center', gap: 16 },
   avatar: { width: 96, height: 96, borderRadius: 48, flexShrink: 0 },
   headerInfo: { flex: 1, minWidth: 0, alignItems: 'flex-end' },
   name: { color: colors.navy, fontFamily: 'Manrope_800ExtraBold', fontSize: 24, lineHeight: 30, letterSpacing: -0.6, textAlign: 'right' },
-  saveGlass: { width: 44, height: 44, borderRadius: 22, overflow: 'hidden' },
-  saveFallback: { backgroundColor: colors.white, borderWidth: 1, borderColor: '#E8ECF2' },
-  save: { width: '100%', height: '100%', alignItems: 'center', justifyContent: 'center' },
+  saveGlass: { width: 44, height: 44, borderRadius: 22 },
+  save: { flex: 1, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
   location: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 5, marginTop: 4 },
   meta: { flexShrink: 1, textAlign: 'right', color: colors.muted, fontFamily: 'Manrope_500Medium', fontSize: 13, lineHeight: 18 },
   languageRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 5, marginTop: 4 },
@@ -346,33 +350,21 @@ const styles = StyleSheet.create({
     fontSize: 11,
     lineHeight: 15,
   },
-  closeGlass: { borderRadius: 22, overflow: 'hidden' },
-  closeGlassFallback: { backgroundColor: '#FFFFFFEB', borderWidth: 1, borderColor: '#E8ECF2' },
-  close: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  closeGlass: { width: 44, height: 44, borderRadius: 22 },
+  close: { flex: 1, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
   headerName: { flex: 1, textAlign: 'center', marginHorizontal: 12, color: colors.navy, fontFamily: 'Manrope_700Bold', fontSize: 15, lineHeight: 20 },
-  bottomWrap: {
-    paddingTop: 8,
-    paddingHorizontal: 16,
-    shadowColor: '#0F172A',
-    shadowOpacity: 0.08,
-    shadowRadius: 16,
-    shadowOffset: { width: 0, height: 6 },
-    elevation: 6,
-  },
-  bottomGroup: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 10 },
-  rateGlass: { flex: 1, minHeight: 52, borderRadius: 20, overflow: 'hidden' },
+  bottomGroup: { position: 'absolute', left: 16, right: 16, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 10 },
+  rateGlass: { flex: 1, minHeight: 52, borderRadius: 20 },
   rateGlassStacked: { flex: 0, flexBasis: '100%' },
-  rateFallback: { backgroundColor: '#FFFFFFF2', borderWidth: 1, borderColor: '#E8ECF2' },
-  rate: { minHeight: 52, justifyContent: 'center', paddingHorizontal: 14, paddingVertical: 8 },
+  rate: { minHeight: 52, borderRadius: 20, justifyContent: 'center', paddingHorizontal: 14, paddingVertical: 8 },
   rateValue: { color: colors.navy, fontFamily: 'Manrope_800ExtraBold', fontSize: 16 },
   rateUnit: { color: colors.muted, fontFamily: 'Manrope_500Medium', fontSize: 11, marginTop: 1 },
-  contactGlass: { width: 52, height: 52, borderRadius: 20, overflow: 'hidden' },
-  contactFallback: { backgroundColor: '#FFFFFFF2', borderWidth: 1, borderColor: '#D6DFEF' },
-  contact: { width: '100%', height: '100%', alignItems: 'center', justifyContent: 'center' },
-  reserveGlass: { minHeight: 52, borderRadius: 20, overflow: 'hidden' },
+  contactGlass: { width: 52, height: 52, borderRadius: 26 },
+  contact: { flex: 1, borderRadius: 26, alignItems: 'center', justifyContent: 'center' },
+  reserveGlass: { minHeight: 52, borderRadius: 20 },
   reserveGlassStacked: { flex: 1 },
-  reserveFallback: { backgroundColor: colors.blue },
-  reserve: { minHeight: 52, justifyContent: 'center' },
+  reserveFallback: { backgroundColor: 'rgba(221, 233, 254, 0.78)' },
+  reserve: { minHeight: 52, borderRadius: 20, justifyContent: 'center' },
   reserveContent: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingHorizontal: 18, paddingVertical: 8 },
-  reserveText: { flexShrink: 1, color: 'white', fontFamily: 'Manrope_700Bold', fontSize: 13 },
+  reserveText: { flexShrink: 1, color: '#1B50B5', fontFamily: 'Manrope_700Bold', fontSize: 13 },
 });

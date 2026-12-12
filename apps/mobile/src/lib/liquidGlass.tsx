@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import {
   AccessibilityInfo,
   Platform,
+  StyleSheet,
   View,
   type StyleProp,
   type ViewProps,
@@ -49,6 +50,17 @@ export function useReduceTransparency(): boolean {
   const [reduced, setReduced] = useState(false);
 
   useEffect(() => {
+    if (Platform.OS === 'web') {
+      const preference = globalThis.matchMedia?.('(prefers-reduced-transparency: reduce)');
+      if (!preference) return;
+      const update = () => setReduced(preference.matches);
+      update();
+      preference.addEventListener('change', update);
+      return () => preference.removeEventListener('change', update);
+    }
+
+    if (Platform.OS !== 'ios') return;
+
     let mounted = true;
 
     if (typeof AccessibilityInfo.isReduceTransparencyEnabled === 'function') {
@@ -94,7 +106,7 @@ export interface LiquidGlassSurfaceProps
 }
 
 /**
- * Renders a native Liquid Glass surface on supported iOS devices, falling back to a standard View otherwise.
+ * Renders a native Liquid Glass surface on supported iOS devices, falling back to a frosted surface otherwise.
  */
 export function LiquidGlassSurface({
   glassEffectStyle = 'regular',
@@ -108,16 +120,16 @@ export function LiquidGlassSurface({
   children,
   ...rest
 }: LiquidGlassSurfaceProps) {
-  const available = useLiquidGlassAvailable();
+  const reduceTransparency = useReduceTransparency();
 
-  if (available && !forceFallback) {
+  if (!forceFallback && !reduceTransparency && canUseLiquidGlassSync()) {
     return (
       <GlassView
         glassEffectStyle={glassEffectStyle}
         tintColor={tintColor}
         isInteractive={isInteractive}
         colorScheme={colorScheme}
-        style={[style, glassStyle]}
+        style={[style, glassStyle, styles.nativeGlass]}
         {...rest}
       >
         {children}
@@ -126,7 +138,15 @@ export function LiquidGlassSurface({
   }
 
   return (
-    <View style={[style, fallbackStyle]} {...rest}>
+    <View
+      style={[
+        style,
+        styles.frost,
+        fallbackStyle,
+        reduceTransparency ? styles.reducedTransparency : webFrost,
+      ]}
+      {...rest}
+    >
       {children}
     </View>
   );
@@ -162,3 +182,20 @@ export function LiquidGlassGroup({
     </View>
   );
 }
+
+const webFrost: (ViewStyle & { backdropFilter: string; WebkitBackdropFilter: string }) | undefined =
+  Platform.OS === 'web'
+    ? { backdropFilter: 'blur(16px) saturate(150%)', WebkitBackdropFilter: 'blur(16px) saturate(150%)' }
+    : undefined;
+
+const styles = StyleSheet.create({
+  // Keep the native effect’s backdrop clear of React Native background fills.
+  nativeGlass: { backgroundColor: 'transparent' },
+  frost: {
+    backgroundColor: Platform.OS === 'web' ? 'rgba(255, 255, 255, 0.62)' : 'rgba(255, 255, 255, 0.84)',
+    borderWidth: 1,
+    borderColor: 'rgba(120, 143, 173, 0.22)',
+    boxShadow: 'inset 0 1px 0 rgba(255, 255, 255, 0.8), 0 4px 14px rgba(15, 23, 42, 0.10)',
+  },
+  reducedTransparency: { backgroundColor: '#FAFAF9' },
+});
