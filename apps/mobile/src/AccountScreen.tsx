@@ -1,16 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   AccessibilityInfo,
-  ActivityIndicator,
   Keyboard,
   Platform,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   View,
+  type TextInput as NativeTextInput,
 } from 'react-native';
+import { ActivityIndicator, Button, HelperText, TextInput } from 'react-native-paper';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft } from 'lucide-react-native';
 import { colors } from './data';
@@ -28,10 +27,10 @@ type AccountScreenProps = {
   backLabel?: string;
   onBack?: () => void;
   onAuthenticate: (mode: EmailAuthMode, email: string, password: string) => Promise<boolean>;
+  onVerifyEmail: (email: string, code: string) => Promise<void>;
+  onResendEmailCode: (email: string) => Promise<void>;
   onSignOut: () => Promise<void>;
 };
-
-const CONFIRM_EMAIL = 'Check your email to confirm your account, then return here to sign in.';
 
 export default function AccountScreen({
   accountEmail,
@@ -45,6 +44,8 @@ export default function AccountScreen({
   backLabel = 'Back',
   onBack,
   onAuthenticate,
+  onVerifyEmail,
+  onResendEmailCode,
   onSignOut,
 }: AccountScreenProps) {
   const insets = useSafeAreaInsets();
@@ -52,21 +53,25 @@ export default function AccountScreen({
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const [confirmation, setConfirmation] = useState(false);
+  const [verificationEmail, setVerificationEmail] = useState<string | null>(null);
+  const [code, setCode] = useState('');
+  const [codeResent, setCodeResent] = useState(false);
+  const emailInput = useRef<NativeTextInput>(null);
+  const passwordInput = useRef<NativeTextInput>(null);
+  const codeInput = useRef<NativeTextInput>(null);
 
   useEffect(() => {
     setMode(preferredMode);
     setError(null);
-    setConfirmation(false);
+    setVerificationEmail(null);
+    setCode('');
+    setCodeResent(false);
   }, [preferredMode]);
-  const emailInput = useRef<TextInput>(null);
-  const passwordInput = useRef<TextInput>(null);
+
   const creating = mode === 'sign-up';
   const busy = pending !== null;
   const disabled = loading || busy || !configured;
-  const submitLabel = pending === 'sign-up' ? 'Creating account…'
-    : pending === 'sign-in' ? 'Signing in…'
-      : creating ? 'Create account' : 'Sign in';
+  const submitLabel = creating ? 'Create account' : 'Sign in';
 
   const showError = (message: string) => {
     setError(message);
@@ -76,8 +81,16 @@ export default function AccountScreen({
   const switchMode = () => {
     setMode(creating ? 'sign-in' : 'sign-up');
     setError(null);
-    setConfirmation(false);
     setPassword('');
+  };
+
+  const leaveVerification = () => {
+    setMode('sign-in');
+    setVerificationEmail(null);
+    setCode('');
+    setCodeResent(false);
+    setError(null);
+    Keyboard.dismiss();
   };
 
   const submit = async () => {
@@ -85,7 +98,6 @@ export default function AccountScreen({
 
     const trimmedEmail = email.trim();
     setError(null);
-    setConfirmation(false);
     if (!trimmedEmail) {
       showError('Enter your email address.');
       emailInput.current?.focus();
@@ -101,13 +113,46 @@ export default function AccountScreen({
     try {
       const hasSession = await onAuthenticate(mode, trimmedEmail, password);
       setPassword('');
-      setMode('sign-in');
-      if (creating && !hasSession) {
-        setConfirmation(true);
-        if (Platform.OS === 'ios') AccessibilityInfo.announceForAccessibility(CONFIRM_EMAIL);
+      if (hasSession) {
+        setMode('sign-in');
+      } else {
+        setVerificationEmail(trimmedEmail);
+        if (Platform.OS === 'ios') AccessibilityInfo.announceForAccessibility('Verify your email.');
       }
     } catch (cause) {
       showError(cause instanceof Error ? cause.message : 'Please try again.');
+    }
+  };
+
+  const verify = async () => {
+    if (disabled || !verificationEmail) return;
+    setError(null);
+    if (!code) {
+      showError('Enter your verification code.');
+      codeInput.current?.focus();
+      return;
+    }
+
+    Keyboard.dismiss();
+    try {
+      await onVerifyEmail(verificationEmail, code);
+      leaveVerification();
+    } catch (cause) {
+      showError(cause instanceof Error ? cause.message : 'Couldn’t verify the code. Please try again.');
+    }
+  };
+
+  const resend = async () => {
+    if (disabled || !verificationEmail) return;
+    setError(null);
+    setCodeResent(false);
+    try {
+      await onResendEmailCode(verificationEmail);
+      setCode('');
+      setCodeResent(true);
+      if (Platform.OS === 'ios') AccessibilityInfo.announceForAccessibility('New code sent.');
+    } catch (cause) {
+      showError(cause instanceof Error ? cause.message : 'Couldn’t resend the code. Please try again.');
     }
   };
 
@@ -118,11 +163,16 @@ export default function AccountScreen({
       setEmail('');
       setPassword('');
       setMode('sign-in');
-      setConfirmation(false);
     } catch (cause) {
       showError(cause instanceof Error ? cause.message : 'Couldn’t sign out. Please try again.');
     }
   };
+
+  const errorMessage = error && (
+    <HelperText type="error" padding="none" visible accessibilityRole="alert" accessibilityLiveRegion="polite">
+      {error}
+    </HelperText>
+  );
 
   return (
     <ScrollView
@@ -135,22 +185,19 @@ export default function AccountScreen({
       keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
       keyboardShouldPersistTaps="handled"
     >
-      {onBack ? (
-        <Pressable
+      {onBack && (
+        <Button
           testID="auth-modal-back"
-          accessibilityRole="button"
-          accessibilityLabel={backLabel}
+          icon={({ size, color }) => <ArrowLeft size={size} color={color} />}
           onPress={onBack}
-          style={({ pressed }) => [styles.backRow, pressed && styles.dimmed]}
+          style={styles.back}
+          labelStyle={styles.buttonLabel}
         >
-          <View style={styles.backIcon}>
-            <ArrowLeft size={18} color={colors.navy} />
-          </View>
-          <Text style={styles.backText}>{backLabel}</Text>
-        </Pressable>
-      ) : null}
+          {backLabel}
+        </Button>
+      )}
       <Text accessibilityRole="header" style={styles.heading}>
-        {signedIn || loading ? 'Account' : creating ? 'Create an account' : 'Sign in'}
+        {signedIn || loading ? 'Account' : verificationEmail ? 'Verify your email' : creating ? 'Create an account' : 'Sign in'}
       </Text>
 
       {loading ? (
@@ -159,86 +206,139 @@ export default function AccountScreen({
         <View style={styles.card}>
           <Text style={styles.label}>Signed in as</Text>
           <Text testID="auth-account-email" style={styles.email}>{accountEmail}</Text>
-          {error && <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>}
-          <Pressable
+          {errorMessage}
+          <Button
+            mode="outlined"
             testID="auth-sign-out"
-            accessibilityRole="button"
-            accessibilityState={{ disabled: busy, busy }}
             disabled={busy}
+            loading={pending === 'sign-out'}
             onPress={() => void signOut()}
-            style={({ pressed }) => [styles.secondaryButton, (pressed || busy) && styles.dimmed]}
+            style={styles.button}
+            contentStyle={styles.buttonContent}
+            labelStyle={styles.buttonLabel}
           >
-            <Text style={styles.secondaryText}>{pending === 'sign-out' ? 'Signing out…' : 'Sign out'}</Text>
-          </Pressable>
+            Sign out
+          </Button>
         </View>
+      ) : verificationEmail ? (
+        <>
+          <Text style={styles.copy} accessibilityLiveRegion="polite">
+            {codeResent ? 'New code sent. ' : ''}Enter the verification code emailed to{' '}
+            <Text style={styles.label}>{verificationEmail}</Text>.
+          </Text>
+          <View style={styles.card}>
+            {errorMessage}
+            <TextInput
+              ref={codeInput}
+              mode="outlined"
+              label="Verification code"
+              accessibilityLabel="Verification code"
+              testID="auth-code-input"
+              style={styles.input}
+              outlineStyle={styles.inputOutline}
+              disabled={disabled}
+              value={code}
+              onChangeText={value => setCode(value.replace(/\D/g, ''))}
+              keyboardType="number-pad"
+              autoComplete="one-time-code"
+              returnKeyType="done"
+              onSubmitEditing={() => void verify()}
+            />
+            <Button
+              mode="contained"
+              testID="auth-verify"
+              disabled={disabled}
+              loading={pending === 'verify-email'}
+              onPress={() => void verify()}
+              style={styles.button}
+              contentStyle={styles.buttonContent}
+              labelStyle={styles.buttonLabel}
+            >
+              Verify and sign in
+            </Button>
+            <Button
+              testID="auth-resend-code"
+              disabled={disabled}
+              loading={pending === 'resend-code'}
+              onPress={() => void resend()}
+              contentStyle={styles.secondaryContent}
+              labelStyle={styles.buttonLabel}
+            >
+              Resend code
+            </Button>
+            <Button disabled={busy} onPress={leaveVerification} contentStyle={styles.secondaryContent} labelStyle={styles.buttonLabel}>
+              Back to sign in
+            </Button>
+          </View>
+        </>
       ) : (
         <>
           <Text testID="auth-prompt-copy" style={styles.copy}>
-            {promptMessage ?? 'You’re browsing as a guest. Sign in to confirm bookings, message helpers, or switch to Helper mode.'}
+            {promptMessage ?? (creating
+              ? 'Create an account to book services, message helpers, or switch to Helper mode.'
+              : 'You’re browsing as a guest. Sign in to confirm bookings, message helpers, or switch to Helper mode.')}
           </Text>
           <View style={styles.card}>
-            {!configured && <Text style={styles.error}>Account sign-in is unavailable.</Text>}
-            {confirmation && (
-              <Text accessibilityLiveRegion="polite" style={styles.notice}>{CONFIRM_EMAIL}</Text>
-            )}
-            {error && <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>}
-            <View style={styles.field}>
-              <Text style={styles.label}>Email</Text>
-              <TextInput
-                ref={emailInput}
-                testID="auth-email-input"
-                accessibilityLabel="Email"
-                style={styles.input}
-                editable={!disabled}
-                value={email}
-                onChangeText={setEmail}
-                keyboardType="email-address"
-                autoCapitalize="none"
-                autoComplete="email"
-                autoCorrect={false}
-                returnKeyType="next"
-                submitBehavior="submit"
-                onSubmitEditing={() => passwordInput.current?.focus()}
-              />
-            </View>
-            <View style={styles.field}>
-              <Text style={styles.label}>Password</Text>
-              <TextInput
-                ref={passwordInput}
-                testID="auth-password-input"
-                accessibilityLabel="Password"
-                style={styles.input}
-                editable={!disabled}
-                value={password}
-                onChangeText={setPassword}
-                secureTextEntry
-                autoCapitalize="none"
-                autoComplete={creating ? 'new-password' : 'current-password'}
-                autoCorrect={false}
-                returnKeyType="done"
-                onSubmitEditing={() => void submit()}
-              />
-            </View>
-            <Pressable
-              testID="auth-submit"
-              accessibilityRole="button"
-              accessibilityState={{ disabled, busy }}
+            {!configured && <HelperText type="error" padding="none" visible>Account sign-in is unavailable.</HelperText>}
+            {errorMessage}
+            <TextInput
+              ref={emailInput}
+              mode="outlined"
+              label="Email"
+              accessibilityLabel="Email"
+              testID="auth-email-input"
+              style={styles.input}
+              outlineStyle={styles.inputOutline}
               disabled={disabled}
+              value={email}
+              onChangeText={setEmail}
+              keyboardType="email-address"
+              autoCapitalize="none"
+              autoComplete="email"
+              autoCorrect={false}
+              returnKeyType="next"
+              submitBehavior="submit"
+              onSubmitEditing={() => passwordInput.current?.focus()}
+            />
+            <TextInput
+              ref={passwordInput}
+              mode="outlined"
+              label="Password"
+              accessibilityLabel="Password"
+              testID="auth-password-input"
+              style={styles.input}
+              outlineStyle={styles.inputOutline}
+              disabled={disabled}
+              value={password}
+              onChangeText={setPassword}
+              secureTextEntry
+              autoCapitalize="none"
+              autoComplete={creating ? 'new-password' : 'current-password'}
+              autoCorrect={false}
+              returnKeyType="done"
+              onSubmitEditing={() => void submit()}
+            />
+            <Button
+              mode="contained"
+              testID="auth-submit"
+              disabled={disabled}
+              loading={pending === mode}
               onPress={() => void submit()}
-              style={({ pressed }) => [styles.primaryButton, (pressed || disabled) && styles.dimmed]}
+              style={styles.button}
+              contentStyle={styles.buttonContent}
+              labelStyle={styles.buttonLabel}
             >
-              <Text style={styles.primaryText}>{submitLabel}</Text>
-            </Pressable>
-            <Pressable
+              {submitLabel}
+            </Button>
+            <Button
               testID={creating ? 'auth-show-sign-in' : 'auth-show-sign-up'}
-              accessibilityRole="button"
-              accessibilityState={{ disabled: busy }}
               disabled={busy}
               onPress={switchMode}
-              style={({ pressed }) => [styles.switchButton, pressed && styles.dimmed]}
+              contentStyle={styles.secondaryContent}
+              labelStyle={styles.buttonLabel}
             >
-              <Text style={styles.secondaryText}>{creating ? 'Sign in' : 'Create an account'}</Text>
-            </Pressable>
+              {creating ? 'Sign in' : 'Create an account'}
+            </Button>
           </View>
         </>
       )}
@@ -249,24 +349,7 @@ export default function AccountScreen({
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.cream },
   content: { paddingHorizontal: 20, paddingTop: 12, paddingBottom: 108, gap: 12 },
-  backRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    alignSelf: 'flex-start',
-    marginBottom: 4,
-  },
-  backIcon: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: colors.white,
-    borderWidth: 1,
-    borderColor: colors.line,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  backText: { color: colors.navy, fontFamily: 'Manrope_700Bold', fontSize: 14 },
+  back: { alignSelf: 'flex-start', marginBottom: 4 },
   heading: {
     color: colors.navy,
     fontFamily: 'Manrope_800ExtraBold',
@@ -283,48 +366,12 @@ const styles = StyleSheet.create({
     padding: 16,
     gap: 12,
   },
-  field: { gap: 6 },
   label: { color: colors.navy, fontFamily: 'Manrope_700Bold', fontSize: 14 },
   email: { color: colors.navy, fontFamily: 'Manrope_500Medium', fontSize: 16 },
-  input: {
-    minHeight: 48,
-    borderWidth: 1,
-    borderColor: colors.line,
-    borderRadius: 12,
-    color: colors.navy,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    fontFamily: 'Manrope_500Medium',
-    fontSize: 16,
-  },
-  notice: {
-    padding: 12,
-    borderRadius: 12,
-    backgroundColor: colors.pale,
-    color: colors.navy,
-    fontFamily: 'Manrope_500Medium',
-    fontSize: 13,
-    lineHeight: 19,
-  },
-  error: { color: '#991B1B', fontFamily: 'Manrope_600SemiBold', fontSize: 13, lineHeight: 19 },
-  primaryButton: {
-    minHeight: 48,
-    borderRadius: 12,
-    backgroundColor: colors.blue,
-    padding: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  secondaryButton: {
-    minHeight: 48,
-    borderRadius: 12,
-    backgroundColor: colors.pale,
-    padding: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  switchButton: { minHeight: 44, alignItems: 'center', justifyContent: 'center' },
-  primaryText: { color: colors.white, fontFamily: 'Manrope_800ExtraBold', fontSize: 14, textAlign: 'center' },
-  secondaryText: { color: colors.blue, fontFamily: 'Manrope_800ExtraBold', fontSize: 14, textAlign: 'center' },
-  dimmed: { opacity: 0.65 },
+  input: { backgroundColor: colors.white },
+  inputOutline: { borderRadius: 12 },
+  button: { borderRadius: 12 },
+  buttonContent: { minHeight: 48 },
+  secondaryContent: { minHeight: 44 },
+  buttonLabel: { fontFamily: 'Manrope_800ExtraBold' },
 });
