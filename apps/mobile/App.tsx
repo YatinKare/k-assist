@@ -441,6 +441,8 @@ function Shell() {
             preferredMode={preferredAuthMode}
             promptMessage={tabAuthPromptMessage}
             onAuthenticate={auth.authenticate}
+            onVerifyEmail={auth.verifyEmail}
+            onResendEmailCode={auth.resendEmailCode}
             onSignOut={auth.signOut}
           />
         )}
@@ -691,6 +693,8 @@ function Shell() {
                     backLabel={modalAuthIntent === 'booking-confirm' ? 'Back to booking' : 'Back to profile'}
                     onBack={() => setModalAuthIntent(null)}
                     onAuthenticate={auth.authenticate}
+                    onVerifyEmail={auth.verifyEmail}
+                    onResendEmailCode={auth.resendEmailCode}
                     onSignOut={auth.signOut}
                   />
                 </View>

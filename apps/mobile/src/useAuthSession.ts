@@ -4,7 +4,7 @@ import type { Session } from '@supabase/supabase-js';
 import { getSupabaseClient, supabase, type BookingSession } from './lib/supabase';
 
 export type EmailAuthMode = 'sign-in' | 'sign-up';
-export type PendingAuthAction = EmailAuthMode | 'sign-out' | null;
+export type PendingAuthAction = EmailAuthMode | 'verify-email' | 'resend-code' | 'sign-out' | null;
 type AuthState = {
   session: Session | null | undefined;
   bookingSession: BookingSession | null;
@@ -93,27 +93,49 @@ export function useAuthSession() {
     };
   }, [publish]);
 
-  const authenticate = useCallback(async (
-    action: EmailAuthMode,
-    email: string,
-    password: string,
-  ): Promise<boolean> => {
+  const runEmailAuth = useCallback(async <Result,>(
+    action: Exclude<PendingAuthAction, 'sign-out' | null>,
+    operation: (auth: ReturnType<typeof getSupabaseClient>['auth']) => Promise<Result>,
+  ): Promise<Result> => {
     const { pending, session } = current.current;
     if (pending || session === undefined) throw new Error('Please wait and try again.');
 
     const { auth } = getSupabaseClient();
     publish(session, action);
     try {
-      const credentials = { email, password };
-      const { data, error } = action === 'sign-in'
-        ? await auth.signInWithPassword(credentials)
-        : await auth.signUp(credentials);
-      if (error) throw error;
-      return data.session !== null;
+      return await operation(auth);
     } finally {
       publish(current.current.session, null);
     }
   }, [publish]);
+
+  const authenticate = useCallback((action: EmailAuthMode, email: string, password: string) =>
+    runEmailAuth(action, async (auth) => {
+      const credentials = { email, password };
+      const { data, error } = action === 'sign-in'
+        ? await auth.signInWithPassword(credentials)
+        : await auth.signUp(credentials);
+      if (action === 'sign-in' && error?.code === 'email_not_confirmed') return false;
+      if (error) throw error;
+      return data.session !== null;
+    }), [runEmailAuth]);
+
+  // The Confirm sign up template delivers the code as {{ .Token }}.
+  const verifyEmail = useCallback((email: string, token: string) =>
+    runEmailAuth('verify-email', async (auth) => {
+      const { data, error } = await auth.verifyOtp({ email, token, type: 'email' });
+      if (error?.code === 'otp_expired') {
+        throw new Error('This code is invalid or has expired. Check the code or request a new one.');
+      }
+      if (error) throw error;
+      if (!data.session) throw new Error('Couldn’t sign in. Please try again.');
+    }), [runEmailAuth]);
+
+  const resendEmailCode = useCallback((email: string) =>
+    runEmailAuth('resend-code', async (auth) => {
+      const { error } = await auth.resend({ email, type: 'signup' });
+      if (error) throw error;
+    }), [runEmailAuth]);
 
   const signOut = useCallback(async () => {
     const { pending, session } = current.current;
@@ -129,5 +151,5 @@ export function useAuthSession() {
     }
   }, [publish]);
 
-  return { ...state, authenticate, signOut };
+  return { ...state, authenticate, verifyEmail, resendEmailCode, signOut };
 }
