@@ -4,7 +4,6 @@ import * as Haptics from 'expo-haptics';
 import { Info } from 'lucide-react-native';
 import { Avatar, TouchableRipple } from 'react-native-paper';
 import { colors, getServiceExplanation } from '../data';
-import { LiquidGlassGroup, LiquidGlassSurface } from '../lib/liquidGlass';
 import { useOnboarding } from '../lib/onboarding';
 import type { HomeProps, ServiceItem } from '../types';
 import { HelperCard, ServiceIcon } from '../ui';
@@ -97,7 +96,7 @@ export default function ServicesHome({
 
           <View style={styles.grid}>
             {serviceRows.map((row, rowIndex) => (
-              <LiquidGlassGroup key={rowIndex} spacing={12} style={styles.gridRow}>
+              <View key={rowIndex} style={styles.gridRow}>
                 {row.map(service => {
                   const active = selected.id === service.id;
                   return (
@@ -114,15 +113,7 @@ export default function ServicesHome({
                       }}
                       style={styles.serviceTile}
                     >
-                      <LiquidGlassSurface
-                        glassEffectStyle="regular"
-                        isInteractive
-                        tintColor={active ? '#2E6FF2E6' : '#FFFFFFC8'}
-                        style={styles.serviceTileSurface}
-                        fallbackStyle={[
-                          styles.serviceTileFallback,
-                          active && styles.serviceTileActiveFallback,
-                        ]}
+                      <View style={[styles.serviceTileSurface, active && styles.serviceTileActive]}
                       >
                         <Avatar.Icon
                           size={36}
@@ -135,24 +126,21 @@ export default function ServicesHome({
                         >
                           {service.name}
                         </Text>
-                      </LiquidGlassSurface>
+                      </View>
                     </TouchableRipple>
                   );
                 })}
-              </LiquidGlassGroup>
+              </View>
             ))}
           </View>
 
-          <LiquidGlassSurface
+          <View
             testID="selected-service-explanation"
-            glassEffectStyle="regular"
-            tintColor="#EAF0FFCC"
             style={styles.explanationBanner}
-            fallbackStyle={styles.explanationBannerFallback}
           >
             <Info size={15} color={colors.blue} />
             <Text style={styles.explanationText}>{getServiceExplanation(selected)}</Text>
-          </LiquidGlassSurface>
+          </View>
 
           <View style={styles.helpersHeader}>
             <Text style={styles.helpersTitle}>
@@ -276,13 +264,11 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     paddingHorizontal: 12,
     paddingVertical: 14,
-  },
-  serviceTileFallback: {
     backgroundColor: colors.white,
     borderWidth: 1,
     borderColor: '#E8ECF2',
   },
-  serviceTileActiveFallback: { backgroundColor: colors.blue, borderColor: colors.blue },
+  serviceTileActive: { backgroundColor: colors.blue, borderColor: colors.blue },
   iconWrap: {
     width: 36,
     height: 36,
@@ -309,8 +295,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-  },
-  explanationBannerFallback: {
     backgroundColor: colors.pale,
     borderColor: '#DCE6FF',
     borderWidth: 1,

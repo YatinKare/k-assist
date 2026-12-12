@@ -118,9 +118,7 @@ export function CurrencyPickerOverlay() {
       />
       <LiquidGlassSurface
         glassEffectStyle="regular"
-        tintColor="#FFFFFFD6"
         style={styles.sheet}
-        fallbackStyle={styles.sheetFallback}
         accessibilityViewIsModal
       >
         <View style={styles.header}>
@@ -134,17 +132,9 @@ export function CurrencyPickerOverlay() {
             accessibilityRole="button"
             accessibilityLabel="Close currency picker"
             onPress={closePicker}
-            style={({ pressed }) => pressed && styles.pressed}
+            style={({ pressed }) => [styles.closeButton, pressed && styles.pressed]}
           >
-            <LiquidGlassSurface
-              glassEffectStyle="regular"
-              isInteractive
-              tintColor="#FFFFFFB8"
-              style={styles.closeButtonSurface}
-              fallbackStyle={styles.closeButtonFallback}
-            >
-              <X size={18} color={colors.navy} strokeWidth={2.2} />
-            </LiquidGlassSurface>
+            <X size={18} color={colors.navy} strokeWidth={2.2} />
           </Pressable>
         </View>
 
@@ -217,12 +207,6 @@ const styles = StyleSheet.create({
   sheet: {
     borderRadius: 24,
     maxHeight: '78%',
-    overflow: 'hidden',
-  },
-  sheetFallback: {
-    backgroundColor: colors.white,
-    borderWidth: 1,
-    borderColor: '#E8ECF2',
   },
   header: {
     flexDirection: 'row',
@@ -252,16 +236,13 @@ const styles = StyleSheet.create({
     fontSize: 12,
     lineHeight: 17,
   },
-  closeButtonSurface: {
+  closeButton: {
     width: 34,
     height: 34,
     borderRadius: 17,
-    overflow: 'hidden',
+    backgroundColor: 'rgba(46, 111, 242, 0.09)',
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  closeButtonFallback: {
-    backgroundColor: colors.cream,
   },
   list: {
     flexGrow: 0,
