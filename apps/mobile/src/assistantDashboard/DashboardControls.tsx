@@ -131,8 +131,12 @@ export function DashboardModal({
   const insets = useSafeAreaInsets();
   return (
     <Modal animationType="slide" onRequestClose={() => { if (!busy) onClose(); }}>
-      <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <View style={[styles.modalHeader, { paddingTop: insets.top + 12 }]} accessibilityViewIsModal>
+      <KeyboardAvoidingView
+        accessibilityViewIsModal
+        style={styles.screen}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
+        <View style={[styles.modalHeader, { paddingTop: insets.top + 12 }]}>
           <Text accessibilityRole="header" style={[styles.title, styles.fill]}>{title}</Text>
           <Action label="Close" onPress={onClose} disabled={busy} />
         </View>
