@@ -73,7 +73,7 @@
           </span>
         </div>
         <h3>Make a plan</h3>
-        <p>Choose your helper, book a time, and pay in the app.</p>
+        <p>Choose your assistant, book a time, and pay in the app.</p>
       </article>
       <article>
         <div class="diagram meeting-diagram" aria-hidden="true">

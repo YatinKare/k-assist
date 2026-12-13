@@ -2,7 +2,7 @@
   import { onMount } from "svelte";
   import HandHelping from "@lucide/svelte/icons/hand-helping";
   import UserRoundPlus from "@lucide/svelte/icons/user-round-plus";
-  let { onAssistance, onHelper } = $props();
+  let { onAssistance, onAssistant } = $props();
   let dock;
   let displacement = $state("");
   let useRefraction = $state(false);
@@ -120,9 +120,9 @@
       Get Assistance
     </span>
   </button>
-  <button class="helper" onclick={onHelper}>
+  <button class="assistant" onclick={onAssistant}>
     <UserRoundPlus size={20} stroke-width={1.8} aria-hidden="true" /><span>
-      Become A Helper
+      Become A Assistant
     </span>
   </button>
 </nav>
@@ -211,14 +211,14 @@
     color: #fff;
     text-shadow: 0 1px 2px #12377b55;
   }
-  .helper {
+  .assistant {
     background: #ffffffa8;
     color: #183568;
   }
   .glass-dock .assistance:hover {
     background: #1643ae;
   }
-  .glass-dock .helper:hover {
+  .glass-dock .assistant:hover {
     background: #fff;
   }
   .glass-dock button:active {
@@ -278,7 +278,7 @@
     .glass-dock .assistance {
       background: #2254c7;
     }
-    .glass-dock .helper {
+    .glass-dock .assistant {
       background: #fff;
     }
     .glass-dock::after {
