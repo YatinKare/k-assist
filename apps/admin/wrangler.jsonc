@@ -1,0 +1,21 @@
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "kassist-admin",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-03-01",
+  "workers_dev": true,
+  // Provision required secrets via `wrangler secret put`:
+  //   ADMIN_USERNAME
+  //   ADMIN_PASSWORD (or ADMIN_PASSWORD_SHA256)
+  //   ADMIN_SESSION_SECRET
+  //   SUPABASE_URL
+  //   SUPABASE_SERVICE_ROLE_KEY
+  //
+  // To bind a custom domain when ready:
+  // "routes": [
+  //   { "pattern": "kassist-admin.yatinkare.com", "custom_domain": true }
+  // ],
+  "observability": {
+    "enabled": true
+  }
+}
