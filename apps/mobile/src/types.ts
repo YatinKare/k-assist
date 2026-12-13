@@ -1,6 +1,7 @@
 import type { HelperProfile, ServiceItem } from './lib/bookingApi';
 
 export type {
+  AssistantAvailabilityData,
   AvailabilitySlot,
   BookingRecord,
   BookingStatus,
@@ -10,6 +11,9 @@ export type {
   MeetingMode,
   PaymentMethod,
   PaymentStatus,
+  PayoutStatus,
+  PlatformBankSettings,
+  RefundStatus,
   ServiceItem,
 } from './lib/bookingApi';
 

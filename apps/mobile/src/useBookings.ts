@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { cancelBooking, fetchMyBookings, type BookingRecord } from './lib/bookingApi';
+import {
+  acceptTimeProposal,
+  cancelBooking,
+  declineTimeProposal,
+  fetchMyBookings,
+  type BookingRecord,
+} from './lib/bookingApi';
 import type { BookingSession } from './lib/supabase';
 
 type BookingCache = {
@@ -28,7 +34,7 @@ export function useBookings(session: BookingSession | null) {
 
     const requestId = ++requestSequence.current;
     const update = (result: Partial<BookingCache>) => {
-      setCache(previous => ({
+      setCache((previous) => ({
         ...EMPTY_CACHE,
         session,
         ...(previous?.session === session ? previous : null),
@@ -62,22 +68,47 @@ export function useBookings(session: BookingSession | null) {
   const addBooking = useCallback((booking: BookingRecord) => {
     if (!session || session.signal.aborted || booking.sessionUserId !== session.userId) return;
 
-    setCache(previous => ({
+    setCache((previous) => ({
       ...EMPTY_CACHE,
       session,
-      bookings: [booking, ...(previous?.session === session
-        ? previous.bookings.filter(item => item.id !== booking.id)
-        : [])],
+      bookings: [
+        booking,
+        ...(previous?.session === session
+          ? previous.bookings.filter((item) => item.id !== booking.id)
+          : []),
+      ],
       highlightBookingId: booking.id,
     }));
     void loadBookings();
   }, [loadBookings, session]);
 
-  const cancel = useCallback(async (booking: BookingRecord) => {
+  const cancel = useCallback(async (booking: BookingRecord, reason?: string) => {
     if (!session || session.signal.aborted) return;
 
     try {
-      await cancelBooking(booking, session);
+      await cancelBooking(booking, session, reason);
+      await loadBookings();
+    } catch (error) {
+      if (!session.signal.aborted) throw error;
+    }
+  }, [loadBookings, session]);
+
+  const acceptProposal = useCallback(async (booking: BookingRecord) => {
+    if (!session || session.signal.aborted) return;
+
+    try {
+      await acceptTimeProposal(booking, session);
+      await loadBookings();
+    } catch (error) {
+      if (!session.signal.aborted) throw error;
+    }
+  }, [loadBookings, session]);
+
+  const declineProposal = useCallback(async (booking: BookingRecord) => {
+    if (!session || session.signal.aborted) return;
+
+    try {
+      await declineTimeProposal(booking, session);
       await loadBookings();
     } catch (error) {
       if (!session.signal.aborted) throw error;
@@ -89,5 +120,7 @@ export function useBookings(session: BookingSession | null) {
     loadBookings,
     addBooking,
     cancel,
+    acceptProposal,
+    declineProposal,
   };
 }

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -12,6 +12,7 @@ import {
 } from 'react-native';
 import {
   Calendar,
+  CalendarClock,
   ChevronDown,
   ChevronUp,
   Landmark,
@@ -20,16 +21,23 @@ import {
   Video,
 } from 'lucide-react-native';
 import { colors } from './data';
-import { BANK_TRANSFER_DETAILS } from './lib/bankTransfer';
-import type { BookingRecord, MeetingMode } from './lib/bookingApi';
+import { BANK_TRANSFER_DETAILS, type PlatformBankSettings } from './lib/bankTransfer';
+import {
+  fetchPlatformBankSettings,
+  type BookingRecord,
+  type MeetingMode,
+} from './lib/bookingApi';
 import {
   formatApproxHomeCurrency,
   formatBookingStatus,
+  formatDuration,
   formatKrw,
   formatKstFullDate,
   formatKstTimeRange,
+  formatKstTimeShort,
   formatMeetingMode,
   formatPaymentStatus,
+  formatRefundStatus,
 } from './lib/format';
 import { useCurrency } from './lib/currency';
 import { ServiceIcon } from './ui';
@@ -42,6 +50,8 @@ export type MyBookingsScreenProps = {
   highlightBookingId?: string | null;
   onRefresh: () => void;
   onCancelBooking: (booking: BookingRecord) => Promise<void>;
+  onAcceptProposal?: (booking: BookingRecord) => Promise<void>;
+  onDeclineProposal?: (booking: BookingRecord) => Promise<void>;
   onBrowseServices: () => void;
 };
 
@@ -56,6 +66,21 @@ function shouldShowBankTransfer(booking: BookingRecord): boolean {
 
 function canCancelBooking(booking: BookingRecord): boolean {
   return booking.status === 'pending' || booking.status === 'confirmed';
+}
+
+function hasAssistantProposal(booking: BookingRecord): boolean {
+  return (
+    booking.proposedBy === 'assistant' &&
+    Boolean(booking.proposedStart) &&
+    Boolean(booking.proposedEnd) &&
+    (booking.status === 'pending' || booking.status === 'confirmed')
+  );
+}
+
+function computeProposalDurationMinutes(startIso: string, endIso: string): number {
+  const diffMs = Date.parse(endIso) - Date.parse(startIso);
+  if (!Number.isFinite(diffMs) || diffMs <= 0) return 60;
+  return Math.max(30, Math.round(diffMs / (30 * 60_000)) * 30);
 }
 
 function MeetingModeIcon({ mode }: { mode: MeetingMode }) {
@@ -77,26 +102,39 @@ export default function MyBookingsScreen({
   highlightBookingId,
   onRefresh,
   onCancelBooking,
+  onAcceptProposal,
+  onDeclineProposal,
   onBrowseServices,
 }: MyBookingsScreenProps) {
   const { currency } = useCurrency();
+  const [bankSettings, setBankSettings] = useState<PlatformBankSettings>(BANK_TRANSFER_DETAILS);
   const [expandedOverrides, setExpandedOverrides] = useState<Record<string, boolean>>({});
   const [cancellingId, setCancellingId] = useState<string | null>(null);
+  const [proposalActionId, setProposalActionId] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    void fetchPlatformBankSettings().then((settings) => {
+      if (active) {
+        setBankSettings(settings);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const defaultExpandedId = useMemo(() => {
-    if (highlightBookingId) {
-      const highlighted = bookings.find(
-        booking => booking.id === highlightBookingId && shouldShowBankTransfer(booking),
-      );
-      if (highlighted) {
-        return highlighted.id;
-      }
+    if (highlightBookingId && bookings.some((booking) => booking.id === highlightBookingId)) {
+      return highlightBookingId;
     }
-    return bookings.find(shouldShowBankTransfer)?.id ?? null;
+    const proposed = bookings.find(hasAssistantProposal);
+    if (proposed) return proposed.id;
+    return null;
   }, [bookings, highlightBookingId]);
 
-  const handleToggleTransfer = (bookingId: string, currentlyExpanded: boolean) => {
-    setExpandedOverrides(prev => ({
+  const handleToggleCard = (bookingId: string, currentlyExpanded: boolean) => {
+    setExpandedOverrides((prev) => ({
       ...prev,
       [bookingId]: !currentlyExpanded,
     }));
@@ -106,30 +144,64 @@ export default function MyBookingsScreen({
     if (cancellingId === booking.id) {
       return;
     }
+    const paidWarning =
+      booking.paymentStatus === 'confirmed'
+        ? ' Your payment is already verified; cancelling will flag this booking for manual refund review.'
+        : '';
     Alert.alert(
       'Cancel booking?',
-      'This will cancel your reservation and release the time slot.',
+      `This will cancel your reservation with ${booking.helper.name} and release the time.${paidWarning}`,
       [
         { text: 'Keep booking', style: 'cancel' },
         {
-          text: 'Cancel reservation',
+          text: 'Cancel booking',
           style: 'destructive',
           onPress: () => {
             setCancellingId(booking.id);
             void onCancelBooking(booking)
-              .catch(error => {
+              .catch((err) => {
                 Alert.alert(
                   'Couldn’t cancel booking',
-                  error instanceof Error ? error.message : 'Please try again.',
+                  err instanceof Error ? err.message : 'Please try again.',
                 );
               })
               .finally(() => {
-                setCancellingId(current => (current === booking.id ? null : current));
+                setCancellingId((current) => (current === booking.id ? null : current));
               });
           },
         },
       ],
     );
+  };
+
+  const handleAcceptProposal = (booking: BookingRecord) => {
+    if (!onAcceptProposal || proposalActionId === booking.id) return;
+    setProposalActionId(booking.id);
+    void onAcceptProposal(booking)
+      .catch((err) => {
+        Alert.alert(
+          'Couldn’t accept proposed time',
+          err instanceof Error ? err.message : 'Please try again.',
+        );
+      })
+      .finally(() => {
+        setProposalActionId((current) => (current === booking.id ? null : current));
+      });
+  };
+
+  const handleDeclineProposal = (booking: BookingRecord) => {
+    if (!onDeclineProposal || proposalActionId === booking.id) return;
+    setProposalActionId(booking.id);
+    void onDeclineProposal(booking)
+      .catch((err) => {
+        Alert.alert(
+          'Couldn’t decline proposal',
+          err instanceof Error ? err.message : 'Please try again.',
+        );
+      })
+      .finally(() => {
+        setProposalActionId((current) => (current === booking.id ? null : current));
+      });
   };
 
   return (
@@ -146,10 +218,10 @@ export default function MyBookingsScreen({
       }
     >
       <View style={styles.headingBlock}>
-        <Text style={styles.eyebrow}>YOUR RESERVATIONS</Text>
+        <Text style={styles.eyebrow}>CLIENT RESERVATIONS</Text>
         <Text style={styles.title}>My bookings</Text>
         <Text style={styles.subtitle}>
-          Track your helper appointments and transfer details.
+          Track your assistant appointments, proposed times, and transfer details.
         </Text>
       </View>
 
@@ -181,7 +253,7 @@ export default function MyBookingsScreen({
           </View>
           <Text style={styles.emptyTitle}>No bookings yet</Text>
           <Text style={styles.emptyCopy}>
-            Choose a service and reserve a time with a local helper in Busan.
+            Choose a service and reserve a time with a local assistant in Korea.
           </Text>
           <Pressable
             accessibilityRole="button"
@@ -195,166 +267,271 @@ export default function MyBookingsScreen({
 
       {bookings.length > 0 ? (
         <View style={styles.list}>
-          {bookings.map(booking => {
+          {bookings.map((booking) => {
             const isHighlighted = highlightBookingId === booking.id;
             const statusInfo = formatBookingStatus(booking.status);
             const paymentInfo = formatPaymentStatus(booking.paymentStatus);
+            const refundInfo = formatRefundStatus(booking.refundStatus);
             const showTransfer = shouldShowBankTransfer(booking);
-            const isTransferExpanded =
+            const showProposal = hasAssistantProposal(booking);
+            const isExpanded =
               expandedOverrides[booking.id] ?? booking.id === defaultExpandedId;
             const showCancel = canCancelBooking(booking);
             const isCancelling = cancellingId === booking.id;
+            const isUpdatingProposal = proposalActionId === booking.id;
             const meetingLabel = booking.meetingLocation
               ? `${formatMeetingMode(booking.meetingMode)} · ${booking.meetingLocation}`
               : formatMeetingMode(booking.meetingMode);
             const approxPrice = formatApproxHomeCurrency(booking.quotedPriceKrw, currency);
+            const showRefundPill =
+              refundInfo !== null &&
+              !(booking.paymentStatus === 'refunded' && booking.refundStatus === 'refunded');
 
             return (
               <View
                 key={booking.id}
+                testID={`booking-card-${booking.referenceCode}`}
                 style={[styles.card, isHighlighted && styles.cardHighlighted]}
               >
-                <View style={styles.topRow}>
-                  <View style={styles.serviceLeft}>
-                    <View style={styles.serviceIconWrap}>
-                      <ServiceIcon name={booking.service.icon} size={18} color={colors.blue} />
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ expanded: isExpanded }}
+                  accessibilityLabel={`${booking.service.name} with ${booking.helper.name}. ${isExpanded ? 'Collapse' : 'Expand'} booking details`}
+                  onPress={() => handleToggleCard(booking.id, isExpanded)}
+                  style={({ pressed }) => [styles.summaryPressable, pressed && styles.pressed]}
+                >
+                  <View style={styles.topRow}>
+                    <View style={styles.serviceLeft}>
+                      <View style={styles.serviceIconWrap}>
+                        <ServiceIcon name={booking.service.icon} size={18} color={colors.blue} />
+                      </View>
+                      <View style={styles.serviceMeta}>
+                        <Text style={styles.serviceName} numberOfLines={1}>
+                          {booking.service.name}
+                        </Text>
+                        <Text style={styles.assistantSubtitle} numberOfLines={1}>
+                          {booking.helper.name} · {booking.helper.publicAreaLabel}
+                        </Text>
+                      </View>
                     </View>
-                    <View style={styles.serviceMeta}>
-                      <Text style={styles.serviceName} numberOfLines={1}>
-                        {booking.service.name}
-                      </Text>
-                      <Text style={styles.referenceCode} numberOfLines={1}>
-                        {booking.referenceCode}
-                      </Text>
+                    <View style={styles.priceWrap}>
+                      <Text style={styles.price}>{formatKrw(booking.quotedPriceKrw)}</Text>
+                      {approxPrice ? (
+                        <Text style={styles.approxPrice}>{approxPrice}</Text>
+                      ) : null}
+                    </View>
+                    <View style={styles.chevronWrap}>
+                      {isExpanded ? (
+                        <ChevronUp size={18} color={colors.muted} strokeWidth={2} />
+                      ) : (
+                        <ChevronDown size={18} color={colors.muted} strokeWidth={2} />
+                      )}
                     </View>
                   </View>
-                  <View style={styles.priceWrap}>
-                    <Text style={styles.price}>{formatKrw(booking.quotedPriceKrw)}</Text>
-                    {approxPrice ? (
-                      <Text style={styles.approxPrice}>{approxPrice}</Text>
+
+                  <View style={styles.pillsRow}>
+                    <View style={[styles.pill, { backgroundColor: statusInfo.bg }]}>
+                      <View style={[styles.statusDot, { backgroundColor: statusInfo.dot }]} />
+                      <Text style={[styles.pillText, { color: statusInfo.fg }]}>
+                        {statusInfo.label}
+                      </Text>
+                    </View>
+                    <View style={[styles.pill, { backgroundColor: paymentInfo.bg }]}>
+                      <Text style={[styles.pillText, { color: paymentInfo.fg }]}>
+                        {paymentInfo.label}
+                      </Text>
+                    </View>
+                    {showRefundPill && refundInfo ? (
+                      <View style={[styles.pill, { backgroundColor: refundInfo.bg }]}>
+                        <Text style={[styles.pillText, { color: refundInfo.fg }]}>
+                          {refundInfo.label}
+                        </Text>
+                      </View>
                     ) : null}
                   </View>
-                </View>
 
-                <View style={styles.pillsRow}>
-                  <View style={[styles.pill, { backgroundColor: statusInfo.bg }]}>
-                    <View style={[styles.statusDot, { backgroundColor: statusInfo.dot }]} />
-                    <Text style={[styles.pillText, { color: statusInfo.fg }]}>
-                      {statusInfo.label}
+                  <View style={styles.summaryScheduleRow}>
+                    <Calendar size={14} color={colors.muted} strokeWidth={1.8} />
+                    <Text style={styles.scheduleText} numberOfLines={1}>
+                      {formatKstFullDate(booking.scheduledStart)} ·{' '}
+                      {formatKstTimeShort(booking.scheduledStart, booking.scheduledEnd)} KST (
+                      {formatDuration(booking.durationMinutes)})
                     </Text>
                   </View>
-                  <View style={[styles.pill, { backgroundColor: paymentInfo.bg }]}>
-                    <Text style={[styles.pillText, { color: paymentInfo.fg }]}>
-                      {paymentInfo.label}
-                    </Text>
-                  </View>
-                </View>
+                </Pressable>
 
-                <View style={styles.helperSection}>
-                  <View style={styles.helperRow}>
-                    <Image
-                      source={booking.helper.image}
-                      resizeMode="cover"
-                      style={[
-                        styles.helperAvatar,
-                        { backgroundColor: booking.helper.color },
-                      ]}
-                      accessibilityLabel={`${booking.helper.name} portrait`}
-                    />
-                    <View style={styles.helperMeta}>
-                      <Text style={styles.helperName} numberOfLines={1}>
-                        {booking.helper.name}
-                      </Text>
-                      <Text style={styles.helperArea} numberOfLines={1}>
-                        {booking.helper.area}, Busan
+                {showProposal && booking.proposedStart && booking.proposedEnd ? (
+                  <View style={styles.proposalBox} testID={`booking-proposal-${booking.referenceCode}`}>
+                    <View style={styles.proposalHeaderRow}>
+                      <CalendarClock size={15} color={colors.blue} strokeWidth={2} />
+                      <Text style={styles.proposalTitle}>
+                        {booking.helper.name} proposed a new time
                       </Text>
                     </View>
-                  </View>
-
-                  <View style={styles.scheduleList}>
-                    <View style={styles.scheduleRow}>
-                      <Calendar size={14} color={colors.muted} strokeWidth={1.8} />
-                      <Text style={styles.scheduleText}>
-                        {formatKstFullDate(booking.scheduledStart)} ·{' '}
-                        {formatKstTimeRange(booking.scheduledStart, booking.scheduledEnd)}
-                      </Text>
-                    </View>
-                    <View style={styles.scheduleRow}>
-                      <MeetingModeIcon mode={booking.meetingMode} />
-                      <Text style={styles.scheduleText}>{meetingLabel}</Text>
-                    </View>
-                  </View>
-                </View>
-
-                {showTransfer ? (
-                  <View style={styles.transferSection}>
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityState={{ expanded: isTransferExpanded }}
-                      onPress={() => handleToggleTransfer(booking.id, isTransferExpanded)}
-                      style={({ pressed }) => [
-                        styles.transferToggle,
-                        pressed && styles.pressed,
-                      ]}
-                    >
-                      <View style={styles.transferToggleLeft}>
-                        <Landmark size={14} color={colors.blue} strokeWidth={1.8} />
-                        <Text style={styles.transferToggleLabel}>Transfer details</Text>
-                      </View>
-                      {isTransferExpanded ? (
-                        <ChevronUp size={16} color={colors.muted} strokeWidth={2} />
-                      ) : (
-                        <ChevronDown size={16} color={colors.muted} strokeWidth={2} />
+                    <Text style={styles.proposalTime}>
+                      {formatKstFullDate(booking.proposedStart)} ·{' '}
+                      {formatKstTimeRange(booking.proposedStart, booking.proposedEnd)} (
+                      {formatDuration(
+                        computeProposalDurationMinutes(
+                          booking.proposedStart,
+                          booking.proposedEnd,
+                        ),
                       )}
-                    </Pressable>
+                      )
+                    </Text>
+                    {booking.proposalNote ? (
+                      <Text style={styles.proposalNote}>“{booking.proposalNote}”</Text>
+                    ) : null}
+                    <View style={styles.proposalActionsRow}>
+                      <Pressable
+                        accessibilityRole="button"
+                        disabled={isUpdatingProposal || !onAcceptProposal}
+                        onPress={() => handleAcceptProposal(booking)}
+                        style={({ pressed }) => [
+                          styles.acceptProposalBtn,
+                          (isUpdatingProposal || !onAcceptProposal) && styles.actionDisabled,
+                          pressed && !isUpdatingProposal && styles.pressed,
+                        ]}
+                      >
+                        <Text style={styles.acceptProposalBtnText}>
+                          {isUpdatingProposal ? 'Updating...' : 'Accept new time'}
+                        </Text>
+                      </Pressable>
+                      <Pressable
+                        accessibilityRole="button"
+                        disabled={isUpdatingProposal || !onDeclineProposal}
+                        onPress={() => handleDeclineProposal(booking)}
+                        style={({ pressed }) => [
+                          styles.declineProposalBtn,
+                          (isUpdatingProposal || !onDeclineProposal) && styles.actionDisabled,
+                          pressed && !isUpdatingProposal && styles.pressed,
+                        ]}
+                      >
+                        <Text style={styles.declineProposalBtnText}>Decline proposal</Text>
+                      </Pressable>
+                    </View>
+                  </View>
+                ) : null}
 
-                    {isTransferExpanded ? (
+                {isExpanded ? (
+                  <View style={styles.expandedSection} testID={`booking-expanded-${booking.referenceCode}`}>
+                    <View style={styles.helperRow}>
+                      <Image
+                        source={booking.helper.image}
+                        resizeMode="cover"
+                        style={[
+                          styles.helperAvatar,
+                          { backgroundColor: booking.helper.color },
+                        ]}
+                        accessibilityLabel={`${booking.helper.name} portrait`}
+                      />
+                      <View style={styles.helperMeta}>
+                        <Text style={styles.helperName} numberOfLines={1}>
+                          {booking.helper.name}
+                        </Text>
+                        <Text style={styles.helperArea} numberOfLines={1}>
+                          Assistant · {booking.helper.publicAreaLabel}
+                        </Text>
+                      </View>
+                    </View>
+
+                    <View style={styles.detailsGrid}>
+                      <View style={styles.detailRow}>
+                        <Text style={styles.detailKey}>Reference</Text>
+                        <Text style={styles.detailVal} selectable>
+                          {booking.referenceCode}
+                        </Text>
+                      </View>
+                      <View style={styles.detailRow}>
+                        <Text style={styles.detailKey}>Meeting</Text>
+                        <View style={styles.detailValWithIcon}>
+                          <MeetingModeIcon mode={booking.meetingMode} />
+                          <Text style={styles.detailVal}>{meetingLabel}</Text>
+                        </View>
+                      </View>
+                      <View style={styles.detailRow}>
+                        <Text style={styles.detailKey}>Rate & duration</Text>
+                        <Text style={styles.detailVal}>
+                          {formatKrw(booking.hourlyRateKrw)}/hr ×{' '}
+                          {formatDuration(booking.durationMinutes)}
+                        </Text>
+                      </View>
+                      <View style={styles.detailRow}>
+                        <Text style={styles.detailKey}>Payment</Text>
+                        <Text style={styles.detailVal}>
+                          {paymentInfo.label}
+                          {booking.refundStatus === 'requested'
+                            ? ' · Refund requested'
+                            : booking.refundStatus === 'refunded' &&
+                                booking.paymentStatus !== 'refunded'
+                              ? ' · Refunded'
+                              : ''}
+                        </Text>
+                      </View>
+                      {booking.cancellationReason ? (
+                        <View style={styles.detailRow}>
+                          <Text style={styles.detailKey}>Note</Text>
+                          <Text style={styles.detailVal}>{booking.cancellationReason}</Text>
+                        </View>
+                      ) : null}
+                    </View>
+
+                    {showTransfer ? (
                       <View style={styles.transferBox}>
-                        <View style={styles.transferRow}>
-                          <Text style={styles.transferKey}>Bank</Text>
-                          <Text style={styles.transferValue}>
-                            {BANK_TRANSFER_DETAILS.bankName}
+                        <View style={styles.transferHeaderRow}>
+                          <Landmark size={14} color={colors.blue} strokeWidth={1.8} />
+                          <Text style={styles.transferHeaderLabel}>
+                            K-Assist bank transfer instructions
                           </Text>
                         </View>
                         <View style={styles.transferRow}>
+                          <Text style={styles.transferKey}>Bank</Text>
+                          <Text style={styles.transferValue}>{bankSettings.bankName}</Text>
+                        </View>
+                        <View style={styles.transferRow}>
                           <Text style={styles.transferKey}>Account</Text>
-                          <Text style={styles.transferValue}>
-                            {BANK_TRANSFER_DETAILS.accountNumber}
+                          <Text style={styles.transferValue} selectable>
+                            {bankSettings.accountNumber}
                           </Text>
                         </View>
                         <View style={styles.transferRow}>
                           <Text style={styles.transferKey}>Holder</Text>
+                          <Text style={styles.transferValue}>{bankSettings.accountHolder}</Text>
+                        </View>
+                        <View style={styles.transferRow}>
+                          <Text style={styles.transferKey}>Amount</Text>
                           <Text style={styles.transferValue}>
-                            {BANK_TRANSFER_DETAILS.accountHolder}
+                            {formatKrw(booking.quotedPriceKrw)}
                           </Text>
                         </View>
                         <View style={styles.transferRow}>
-                          <Text style={styles.transferKey}>Memo</Text>
-                          <Text style={[styles.transferValue, styles.transferMemo]}>
+                          <Text style={styles.transferKey}>Transfer memo</Text>
+                          <Text style={[styles.transferValue, styles.transferMemo]} selectable>
                             {booking.referenceCode}
                           </Text>
                         </View>
+                        <Text style={styles.transferNote}>{bankSettings.note}</Text>
                       </View>
                     ) : null}
-                  </View>
-                ) : null}
 
-                {showCancel ? (
-                  <View style={styles.actionsRow}>
-                    <Pressable
-                      accessibilityRole="button"
-                      disabled={isCancelling}
-                      onPress={() => handleRequestCancel(booking)}
-                      style={({ pressed }) => [
-                        styles.cancelButton,
-                        isCancelling && styles.cancelButtonDisabled,
-                        pressed && !isCancelling && styles.pressed,
-                      ]}
-                    >
-                      <Text style={styles.cancelButtonText}>
-                        {isCancelling ? 'Cancelling...' : 'Cancel booking'}
-                      </Text>
-                    </Pressable>
+                    {showCancel ? (
+                      <View style={styles.actionsRow}>
+                        <Pressable
+                          accessibilityRole="button"
+                          disabled={isCancelling}
+                          onPress={() => handleRequestCancel(booking)}
+                          style={({ pressed }) => [
+                            styles.cancelButton,
+                            isCancelling && styles.cancelButtonDisabled,
+                            pressed && !isCancelling && styles.pressed,
+                          ]}
+                        >
+                          <Text style={styles.cancelButtonText}>
+                            {isCancelling ? 'Cancelling...' : 'Cancel booking'}
+                          </Text>
+                        </Pressable>
+                      </View>
+                    ) : null}
                   </View>
                 ) : null}
               </View>
@@ -377,7 +554,7 @@ const styles = StyleSheet.create({
     paddingBottom: 108,
   },
   headingBlock: {
-    marginBottom: 24,
+    marginBottom: 20,
   },
   eyebrow: {
     color: colors.blue,
@@ -504,17 +681,20 @@ const styles = StyleSheet.create({
   cardHighlighted: {
     borderColor: colors.blue,
   },
+  summaryPressable: {
+    gap: 10,
+  },
   topRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 12,
+    gap: 10,
   },
   serviceLeft: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    gap: 10,
   },
   serviceIconWrap: {
     width: 36,
@@ -534,12 +714,11 @@ const styles = StyleSheet.create({
     lineHeight: 20,
     fontFamily: 'Manrope_700Bold',
   },
-  referenceCode: {
+  assistantSubtitle: {
     color: colors.muted,
-    fontSize: 11,
-    lineHeight: 15,
-    fontFamily: 'Manrope_600SemiBold',
-    letterSpacing: 0.3,
+    fontSize: 12,
+    lineHeight: 16,
+    fontFamily: 'Manrope_500Medium',
   },
   priceWrap: {
     alignItems: 'flex-end',
@@ -556,11 +735,13 @@ const styles = StyleSheet.create({
     fontFamily: 'Manrope_500Medium',
     marginTop: 1,
   },
+  chevronWrap: {
+    marginLeft: 2,
+  },
   pillsRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 8,
-    marginTop: 12,
+    gap: 6,
   },
   pill: {
     flexDirection: 'row',
@@ -579,25 +760,108 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontFamily: 'Manrope_700Bold',
   },
-  helperSection: {
+  summaryScheduleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+  },
+  scheduleText: {
+    flex: 1,
+    color: colors.navy,
+    fontSize: 12,
+    lineHeight: 17,
+    fontFamily: 'Manrope_600SemiBold',
+  },
+  proposalBox: {
+    marginTop: 12,
+    backgroundColor: '#EFF5FF',
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: '#C7DCFE',
+    padding: 12,
+    gap: 8,
+  },
+  proposalHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  proposalTitle: {
+    color: '#1E40AF',
+    fontSize: 13,
+    fontFamily: 'Manrope_700Bold',
+    flex: 1,
+  },
+  proposalTime: {
+    color: colors.navy,
+    fontSize: 13,
+    lineHeight: 18,
+    fontFamily: 'Manrope_700Bold',
+  },
+  proposalNote: {
+    color: colors.muted,
+    fontSize: 12,
+    lineHeight: 17,
+    fontFamily: 'Manrope_500Medium',
+  },
+  proposalActionsRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 2,
+  },
+  acceptProposalBtn: {
+    flex: 1,
+    minHeight: 38,
+    borderRadius: 10,
+    backgroundColor: colors.blue,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 12,
+  },
+  acceptProposalBtnText: {
+    color: colors.white,
+    fontSize: 12,
+    fontFamily: 'Manrope_700Bold',
+  },
+  declineProposalBtn: {
+    flex: 1,
+    minHeight: 38,
+    borderRadius: 10,
+    backgroundColor: colors.white,
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 12,
+  },
+  declineProposalBtnText: {
+    color: colors.navy,
+    fontSize: 12,
+    fontFamily: 'Manrope_700Bold',
+  },
+  actionDisabled: {
+    opacity: 0.55,
+  },
+  expandedSection: {
     marginTop: 12,
     paddingTop: 12,
     borderTopWidth: 1,
     borderTopColor: '#EEF1F6',
+    gap: 12,
   },
   helperRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    gap: 10,
   },
   helperAvatar: {
-    width: 40,
-    height: 40,
+    width: 38,
+    height: 38,
     borderRadius: 12,
   },
   helperMeta: {
     flex: 1,
-    gap: 2,
+    gap: 1,
   },
   helperName: {
     color: colors.navy,
@@ -611,50 +875,52 @@ const styles = StyleSheet.create({
     lineHeight: 16,
     fontFamily: 'Manrope_500Medium',
   },
-  scheduleList: {
-    gap: 6,
-    marginTop: 10,
-  },
-  scheduleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
+  detailsGrid: {
     gap: 8,
   },
-  scheduleText: {
-    flex: 1,
-    color: colors.navy,
+  detailRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  detailKey: {
+    color: colors.muted,
     fontSize: 12,
     lineHeight: 17,
     fontFamily: 'Manrope_500Medium',
   },
-  transferSection: {
-    marginTop: 12,
-    paddingTop: 12,
-    borderTopWidth: 1,
-    borderTopColor: '#EEF1F6',
-  },
-  transferToggle: {
+  detailValWithIcon: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: 2,
+    justifyContent: 'flex-end',
+    gap: 5,
   },
-  transferToggleLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  transferToggleLabel: {
+  detailVal: {
+    flexShrink: 1,
     color: colors.navy,
-    fontSize: 13,
-    fontFamily: 'Manrope_700Bold',
+    fontSize: 12,
+    lineHeight: 17,
+    fontFamily: 'Manrope_600SemiBold',
+    textAlign: 'right',
   },
   transferBox: {
-    marginTop: 10,
     backgroundColor: '#EFEDE7',
     borderRadius: 12,
     padding: 12,
     gap: 6,
+  },
+  transferHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginBottom: 2,
+  },
+  transferHeaderLabel: {
+    color: colors.navy,
+    fontSize: 12,
+    fontFamily: 'Manrope_700Bold',
   },
   transferRow: {
     flexDirection: 'row',
@@ -677,11 +943,15 @@ const styles = StyleSheet.create({
   transferMemo: {
     color: colors.blue,
   },
+  transferNote: {
+    color: colors.muted,
+    fontSize: 11,
+    lineHeight: 16,
+    fontFamily: 'Manrope_400Regular',
+    marginTop: 4,
+  },
   actionsRow: {
-    marginTop: 12,
-    paddingTop: 12,
-    borderTopWidth: 1,
-    borderTopColor: '#EEF1F6',
+    paddingTop: 4,
     flexDirection: 'row',
     justifyContent: 'flex-end',
   },

@@ -209,6 +209,30 @@ export function formatKstTimeRange(startIso: string, endIso: string): string {
   return `${formatKstTimeShort(startIso, endIso)} KST`;
 }
 
+export type PayoutStatus = 'pending' | 'eligible' | 'completed' | 'not_applicable';
+export type RefundStatus = 'none' | 'requested' | 'refunded';
+
+export function formatKstMinutes(totalMinutes: number): string {
+  const safe = Math.max(0, Math.min(1440, Math.round(totalMinutes)));
+  const hours = Math.floor(safe / 60);
+  const minutes = safe % 60;
+  return `${pad2(hours)}:${pad2(minutes)}`;
+}
+
+export function formatDuration(durationMinutes: number): string {
+  const safe = Math.max(0, Math.round(durationMinutes));
+  if (safe < 60) {
+    return `${safe} min`;
+  }
+  const hours = Math.floor(safe / 60);
+  const mins = safe % 60;
+  const hourLabel = hours === 1 ? '1 hr' : `${hours} hrs`;
+  if (mins === 0) {
+    return hourLabel;
+  }
+  return `${hourLabel} ${mins} min`;
+}
+
 export function formatMeetingMode(mode: MeetingMode): string {
   switch (mode) {
     case 'in_person':
@@ -216,7 +240,7 @@ export function formatMeetingMode(mode: MeetingMode): string {
     case 'video':
       return 'Video call';
     case 'chat':
-      return 'Chat';
+      return 'Online';
   }
 }
 
@@ -251,10 +275,43 @@ export function formatPaymentStatus(status: PaymentStatus): {
     case 'pending':
       return { label: 'Payment pending', bg: '#FEF3C7', fg: '#92400E' };
     case 'confirmed':
-      return { label: 'Paid', bg: '#DCFCE7', fg: '#166534' };
+      return { label: 'Payment verified', bg: '#DCFCE7', fg: '#166534' };
     case 'failed':
       return { label: 'Payment failed', bg: '#FEE2E2', fg: '#991B1B' };
     case 'refunded':
-      return { label: 'Refunded', bg: '#F1F5F9', fg: '#475569' };
+      return { label: 'Refunded', bg: '#E0E7FF', fg: '#3730A3' };
+  }
+}
+
+export function formatPayoutStatus(status: PayoutStatus): {
+  label: string;
+  bg: string;
+  fg: string;
+} {
+  switch (status) {
+    case 'pending':
+      return { label: 'Pending', bg: '#FEF3C7', fg: '#92400E' };
+    case 'eligible':
+      return { label: 'Eligible for payout', bg: '#DBEAFE', fg: '#1E40AF' };
+    case 'completed':
+      return { label: 'Payout sent', bg: '#DCFCE7', fg: '#166534' };
+    case 'not_applicable':
+      return { label: 'Not applicable', bg: '#F1F5F9', fg: '#475569' };
+  }
+}
+
+export function formatRefundStatus(status: RefundStatus): {
+  label: string;
+  bg: string;
+  fg: string;
+} | null {
+  switch (status) {
+    case 'requested':
+      return { label: 'Refund requested', bg: '#FFEDD5', fg: '#9A3412' };
+    case 'refunded':
+      return { label: 'Refunded', bg: '#E0E7FF', fg: '#3730A3' };
+    case 'none':
+    default:
+      return null;
   }
 }

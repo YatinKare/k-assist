@@ -820,6 +820,13 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: string
       }
+      "get_assistant_busy_intervals": {
+        Args: { "p_from"?: string; "p_helper_id": string; "p_to"?: string }
+        Returns: {
+          "scheduled_end": string
+          "scheduled_start": string
+        }[]
+      }
       "is_current_profile_helper": {
         Args: Record<PropertyKey, never>
         Returns: boolean

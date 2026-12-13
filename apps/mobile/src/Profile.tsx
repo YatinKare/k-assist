@@ -4,6 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 import { ArrowLeft, ArrowUpRight, CheckCircle2, Circle, Globe2, Heart, MapPin, MessageCircle } from 'lucide-react-native';
 import { Avatar, Card, Divider, List, TouchableRipple } from 'react-native-paper';
+import OperatingAreaMap from './components/OperatingAreaMap';
 import { LiquidGlassGroup, LiquidGlassSurface } from './lib/liquidGlass';
 import { colors } from './data';
 import { useCurrency } from './lib/currency';
@@ -19,6 +20,9 @@ type ProfileProps = {
   onReserve: (offering: HelperOffering) => void;
   onMessage: () => void;
 };
+
+const DEFAULT_BUSAN_LAT = 35.1587;
+const DEFAULT_BUSAN_LNG = 129.1003;
 
 export default function Profile({
   helper,
@@ -38,23 +42,24 @@ export default function Profile({
   const [saved, setSaved] = useState(false);
   const [selectedOfferingId, setSelectedOfferingId] = useState<string | null>(() => {
     if (initialServiceId) {
-      const matched = helper.offerings.find(o => o.serviceId === initialServiceId);
+      const matched = helper.offerings.find((o) => o.serviceId === initialServiceId);
       if (matched) return matched.id;
     }
     return helper.offerings[0]?.id ?? null;
   });
   const selectedOffering =
-    helper.offerings.find(o => o.id === selectedOfferingId) ?? helper.offerings[0];
+    helper.offerings.find((o) => o.id === selectedOfferingId) ?? helper.offerings[0];
   const reserveDisabled = reserving || !selectedOffering;
   const activePriceKrw = selectedOffering?.priceKrw ?? helper.hourlyRateKrw;
   const approxActivePrice = formatApproxHomeCurrency(activePriceKrw, currency);
-  const durationLabel =
-    selectedOffering && selectedOffering.durationMinutes !== 60
-      ? `${selectedOffering.durationMinutes} min`
-      : 'per hour';
+  const areaLabel = helper.publicAreaLabel || `${helper.area}, ${helper.city}`;
+  const mapLat = helper.publicAreaLat ?? DEFAULT_BUSAN_LAT;
+  const mapLng = helper.publicAreaLng ?? DEFAULT_BUSAN_LNG;
+
   useEffect(() => {
-    AccessibilityInfo.announceForAccessibility(`${helper.name}, helper profile`);
+    AccessibilityInfo.announceForAccessibility(`${helper.name}, assistant profile`);
   }, [helper.name]);
+
   return (
     <View style={styles.screen} accessibilityViewIsModal>
       <LiquidGlassGroup
@@ -67,7 +72,12 @@ export default function Profile({
           isInteractive
           style={styles.closeGlass}
         >
-          <TouchableRipple accessibilityRole="button" accessibilityLabel="Back to helpers" onPress={onClose} style={styles.close}>
+          <TouchableRipple
+            accessibilityRole="button"
+            accessibilityLabel="Back to assistants"
+            onPress={onClose}
+            style={styles.close}
+          >
             <ArrowLeft size={20} color={colors.navy} />
           </TouchableRipple>
         </LiquidGlassSurface>
@@ -88,9 +98,9 @@ export default function Profile({
         >
           <TouchableRipple
             accessibilityRole="button"
-            accessibilityLabel={saved ? 'Unsave helper' : 'Save helper'}
+            accessibilityLabel={saved ? 'Unsave assistant' : 'Save assistant'}
             accessibilityState={{ selected: saved }}
-            onPress={() => setSaved(value => !value)}
+            onPress={() => setSaved((value) => !value)}
             style={styles.save}
           >
             <Heart size={20} color={colors.blue} fill={saved ? colors.blue : 'transparent'} strokeWidth={1.7} />
@@ -119,7 +129,9 @@ export default function Profile({
               <Text style={styles.name}>{helper.name}</Text>
               <View style={styles.location}>
                 <MapPin size={14} color={colors.muted} />
-                <Text style={styles.meta}>{helper.area}, Busan · From {helper.country}</Text>
+                <Text style={styles.meta}>
+                  {areaLabel} · From {helper.country}
+                </Text>
               </View>
               <View style={styles.languageRow}>
                 <Globe2 size={14} color={colors.blue} />
@@ -127,21 +139,36 @@ export default function Profile({
               </View>
             </View>
           </View>
-          <Text style={styles.tagline}>{helper.tagline}</Text>
-          <Text style={styles.sectionTitle}>A little about me</Text>
+          {helper.tagline ? <Text style={styles.tagline}>{helper.tagline}</Text> : null}
+
+          <Text style={styles.sectionTitle}>About this assistant</Text>
           <Text style={styles.bio}>{helper.bio}</Text>
-          <Text style={styles.sectionTitle}>I can help with</Text>
+
+          <Text style={styles.sectionTitle}>Operating area</Text>
+          <OperatingAreaMap
+            lat={mapLat}
+            lng={mapLng}
+            radiusKm={helper.operatingRadiusKm}
+            label={areaLabel}
+            height={176}
+            privacyCaption="Approximate operating area. Exact home address is never shown."
+            testID="profile-operating-area-map"
+          />
+
+          <Text style={styles.sectionTitle}>Services offered</Text>
           <Card mode="outlined" style={styles.servicesCard}>
             {helper.offerings.map((offering, index) => {
               const isSelected = selectedOffering?.id === offering.id;
-              const price = formatKrw(offering.priceKrw);
+              const price = `${formatKrw(offering.priceKrw)}/hr`;
               const approximatePrice = formatApproxHomeCurrency(offering.priceKrw, currency);
               const priceText = (
                 <View style={isLargeText ? styles.priceBelow : styles.priceAside}>
                   <Text style={[styles.offeringPrice, isSelected && styles.offeringPriceSelected]}>
                     {price}
                   </Text>
-                  {approximatePrice && <Text style={styles.offeringApprox}>{approximatePrice}</Text>}
+                  {approximatePrice ? (
+                    <Text style={styles.offeringApprox}>{approximatePrice}/hr</Text>
+                  ) : null}
                 </View>
               );
               return (
@@ -177,7 +204,7 @@ export default function Profile({
                     )}
                     accessibilityRole="radio"
                     accessibilityState={{ checked: isSelected }}
-                    accessibilityLabel={`${offering.serviceName}, ${price}${approximatePrice ? `, ${approximatePrice}` : ''}`}
+                    accessibilityLabel={`${offering.serviceName}, ${price}${approximatePrice ? `, ${approximatePrice} per hour` : ''}`}
                     accessibilityValue={{ text: offering.serviceDescription }}
                     onPress={() => {
                       if (!isSelected) {
@@ -197,7 +224,7 @@ export default function Profile({
         pointerEvents="box-none"
         spacing={10}
         style={[styles.bottomGroup, { bottom: bottomInset }]}
-        onLayout={event => setBottomHeight(event.nativeEvent.layout.height)}
+        onLayout={(event) => setBottomHeight(event.nativeEvent.layout.height)}
       >
         <LiquidGlassSurface
           glassEffectStyle="regular"
@@ -207,7 +234,7 @@ export default function Profile({
           <TouchableRipple
             testID="profile-currency-button"
             accessibilityRole="button"
-            accessibilityLabel={`Price ${formatKrw(activePriceKrw)}${approxActivePrice ? `, ${approxActivePrice}` : ''}. Tap to change currency`}
+            accessibilityLabel={`Hourly rate ${formatKrw(activePriceKrw)} per hour${approxActivePrice ? `, ${approxActivePrice}` : ''}. Tap to change currency`}
             onPress={() => {
               void Haptics.selectionAsync();
               openPicker();
@@ -217,10 +244,11 @@ export default function Profile({
             <View>
               <Text style={styles.rateValue}>
                 {selectedOffering ? formatKrw(selectedOffering.priceKrw) : helper.rate}
+                <Text style={styles.ratePerHr}> /hr</Text>
               </Text>
               <Text style={styles.rateUnit}>
-                {approxActivePrice ? `${approxActivePrice} · ` : ''}
-                {durationLabel}
+                {approxActivePrice ? `${approxActivePrice}/hr · ` : ''}
+                30-min increments
               </Text>
             </View>
           </TouchableRipple>
@@ -233,7 +261,7 @@ export default function Profile({
           <TouchableRipple
             testID="profile-message-button"
             accessibilityRole="button"
-            accessibilityLabel="Contact helper"
+            accessibilityLabel="Contact assistant"
             onPress={() => {
               void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
               onMessage();
@@ -272,6 +300,7 @@ export default function Profile({
     </View>
   );
 }
+
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.cream },
   scroll: { flex: 1 },
@@ -358,6 +387,7 @@ const styles = StyleSheet.create({
   rateGlassStacked: { flex: 0, flexBasis: '100%' },
   rate: { minHeight: 52, borderRadius: 20, justifyContent: 'center', paddingHorizontal: 14, paddingVertical: 8 },
   rateValue: { color: colors.navy, fontFamily: 'Manrope_800ExtraBold', fontSize: 16 },
+  ratePerHr: { color: colors.muted, fontFamily: 'Manrope_600SemiBold', fontSize: 12 },
   rateUnit: { color: colors.muted, fontFamily: 'Manrope_500Medium', fontSize: 11, marginTop: 1 },
   contactGlass: { width: 52, height: 52, borderRadius: 26 },
   contact: { flex: 1, borderRadius: 26, alignItems: 'center', justifyContent: 'center' },
