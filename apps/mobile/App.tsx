@@ -87,7 +87,7 @@ function Shell() {
   const bookingsLoading = session === undefined || pending !== null
     || (!!bookingSession && (!cache || cache.loading));
   const bookingsError = isSupabaseConfigured ? cache?.error ?? null : MISSING_SUPABASE_MESSAGE;
-  const signedInUser = session && !session.user.is_anonymous ? session.user : null;
+  const signedInUser = session && !session.user.is_anonymous && !auth.recoveryInProgress ? session.user : null;
 
   const [services, setServices] = useState<ServiceItem[]>([]);
   const [helpers, setHelpers] = useState<HelperProfile[]>([]);
@@ -428,6 +428,7 @@ function Shell() {
           <AccountScreen
             accountEmail={signedInUser?.email}
             signedIn={!!signedInUser}
+            recoveryInProgress={auth.recoveryInProgress}
             loading={session === undefined}
             pending={pending}
             configured={isSupabaseConfigured}
@@ -437,6 +438,9 @@ function Shell() {
             onVerifyEmail={auth.verifyEmail}
             onResendEmailCode={auth.resendEmailCode}
             onSignOut={auth.signOut}
+            onRequestPasswordReset={auth.requestPasswordReset}
+            onCompletePasswordReset={auth.completePasswordReset}
+            onCancelPasswordReset={auth.cancelPasswordReset}
           />
         )}
       </View>
@@ -660,6 +664,7 @@ function Shell() {
                   <AccountScreen
                     accountEmail={signedInUser?.email}
                     signedIn={!!signedInUser}
+                    recoveryInProgress={auth.recoveryInProgress}
                     loading={session === undefined}
                     pending={pending}
                     configured={isSupabaseConfigured}
@@ -671,6 +676,9 @@ function Shell() {
                     onVerifyEmail={auth.verifyEmail}
                     onResendEmailCode={auth.resendEmailCode}
                     onSignOut={auth.signOut}
+                    onRequestPasswordReset={auth.requestPasswordReset}
+                    onCompletePasswordReset={auth.completePasswordReset}
+                    onCancelPasswordReset={auth.cancelPasswordReset}
                   />
                 </View>
               )}
