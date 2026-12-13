@@ -701,8 +701,7 @@ export async function fetchAssistantAvailability(
     client
       .from('assistant_weekly_availability')
       .select('day_of_week, start_minute, end_minute, is_active')
-      .eq('helper_id', helperId)
-      .eq('is_active', true),
+      .eq('helper_id', helperId),
     client
       .from('assistant_date_exclusions')
       .select('excluded_date, reason')
@@ -723,7 +722,7 @@ export async function fetchAssistantAvailability(
     throw new Error(`Failed to load unavailable dates: ${exclusionsRes.error.message}`);
   }
 
-  const weeklyWindows: WeeklyAvailabilityRow[] = (weeklyRes.data ?? []).map((row) => ({
+  const weeklyWindows: WeeklyAvailabilityRow[] = (weeklyRes.data ?? []).filter(row => row.is_active).map((row) => ({
     dayOfWeek: row.day_of_week,
     startMinute: row.start_minute,
     endMinute: row.end_minute,
@@ -744,7 +743,7 @@ export async function fetchAssistantAvailability(
         }));
 
   let legacySlots: LegacyAvailabilitySlot[] = [];
-  if (weeklyWindows.length === 0) {
+  if (!weeklyRes.data?.length) {
     const slots = await fetchAvailableSlots(helperId);
     legacySlots = slots.map((slot) => ({
       id: slot.id,
@@ -1012,6 +1011,7 @@ export async function acceptBooking(
     .update({ status: 'confirmed' })
     .eq('id', bookingId)
     .eq('helper_id', session.userId)
+    .eq('status', 'pending')
     .select(BOOKING_SELECT)
     .setHeader('Authorization', authorization)
     .abortSignal(session.signal)
@@ -1045,6 +1045,7 @@ export async function declineBooking(
     })
     .eq('id', bookingId)
     .eq('helper_id', session.userId)
+    .eq('status', 'pending')
     .select(BOOKING_SELECT)
     .setHeader('Authorization', authorization)
     .abortSignal(session.signal)
@@ -1078,6 +1079,7 @@ export async function cancelBookingAsAssistant(
     })
     .eq('id', bookingId)
     .eq('helper_id', session.userId)
+    .eq('status', 'confirmed')
     .select(BOOKING_SELECT)
     .setHeader('Authorization', authorization)
     .abortSignal(session.signal)
@@ -1114,6 +1116,7 @@ export async function proposeAlternativeTime(
     })
     .eq('id', bookingId)
     .eq('helper_id', session.userId)
+    .in('status', ['pending', 'confirmed'])
     .select(BOOKING_SELECT)
     .setHeader('Authorization', authorization)
     .abortSignal(session.signal)
@@ -1148,6 +1151,7 @@ export async function markBookingCompleted(
     .update({ status: 'completed' })
     .eq('id', bookingId)
     .eq('helper_id', session.userId)
+    .in('status', ['confirmed', 'in_progress'])
     .select(BOOKING_SELECT)
     .setHeader('Authorization', authorization)
     .abortSignal(session.signal)

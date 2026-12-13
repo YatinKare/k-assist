@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AccessibilityInfo,
   ActivityIndicator,
@@ -6,6 +6,7 @@ import {
   KeyboardAvoidingView,
   Platform,
   Pressable,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
@@ -23,7 +24,9 @@ import {
 } from 'lucide-react-native';
 import { colors } from './data';
 import {
+  fetchClientMessagesForAssistant,
   fetchHelperMessages,
+  sendAssistantMessage,
   sendHelperMessage,
   type DirectMessage,
 } from './lib/messageApi';
@@ -31,13 +34,15 @@ import type { BookingSession } from './lib/supabase';
 import type { HelperProfile } from './types';
 
 export type DirectMessageScreenProps = {
-  helper: HelperProfile;
   session: BookingSession | null;
   signedIn: boolean;
   authLoading: boolean;
   onBackToProfile: () => void;
   onGoToSignIn: () => void;
-};
+} & (
+  | { helper: HelperProfile; client?: never }
+  | { client: { id: string; name: string }; helper?: never }
+);
 
 const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const;
@@ -46,7 +51,7 @@ function pad2(value: number): string {
   return value < 10 ? `0${value}` : `${value}`;
 }
 
-function formatMessageTime(iso: string): string {
+export function formatMessageTime(iso: string): string {
   const parsed = new Date(iso);
   if (Number.isNaN(parsed.getTime())) {
     return '';
@@ -68,6 +73,7 @@ function formatMessageTime(iso: string): string {
 
 export default function DirectMessageScreen({
   helper,
+  client,
   session,
   signedIn,
   authLoading,
@@ -79,23 +85,18 @@ export default function DirectMessageScreen({
   const inputRef = useRef<TextInput>(null);
   const requestIdRef = useRef(0);
 
-  const helperFirstName = useMemo(
-    () => helper.name.trim().split(/\s+/)[0] || helper.name,
-    [helper.name],
-  );
-  const subtitle = useMemo(() => {
-    const langs = helper.languages.slice(0, 2).join(' · ');
-    return langs ? `${helper.area}, Busan · ${langs}` : `${helper.area}, Busan`;
-  }, [helper.area, helper.languages]);
-
-  const starterPrompts = useMemo(
-    () => [
-      `Hi ${helperFirstName}, are you available this week?`,
-      'Quick question about your services',
-      `Can we meet near ${helper.area}?`,
-    ],
-    [helper.area, helperFirstName],
-  );
+  const participant = helper ?? client;
+  const { id: participantId, name: participantName } = participant;
+  const firstName = participantName.trim().split(/\s+/)[0] || participantName;
+  const subtitle = helper ? [`${helper.area}, Busan`, ...helper.languages.slice(0, 2)].join(' · ') : 'Client';
+  const starterPrompts = helper ? [
+    `Hi ${firstName}, are you available this week?`,
+    'Quick question about your services',
+    `Can we meet near ${helper.area}?`,
+  ] : [];
+  const fetchMessages = client ? fetchClientMessagesForAssistant : fetchHelperMessages;
+  const sendMessage = client ? sendAssistantMessage : sendHelperMessage;
+  const backLabel = client ? 'Back to dashboard' : 'Back to profile';
 
   const activeSession =
     signedIn && session && !session.isAnonymous && !session.signal.aborted
@@ -116,8 +117,8 @@ export default function DirectMessageScreen({
   }, []);
 
   useEffect(() => {
-    AccessibilityInfo.announceForAccessibility(`Messages with ${helper.name}`);
-  }, [helper.name]);
+    AccessibilityInfo.announceForAccessibility(`Messages with ${participantName}`);
+  }, [participantName]);
 
   const loadMessages = useCallback(async () => {
     if (!activeSession) {
@@ -132,7 +133,7 @@ export default function DirectMessageScreen({
     setLoadError(null);
 
     try {
-      const rows = await fetchHelperMessages(helper.id, activeSession);
+      const rows = await fetchMessages(participantId, activeSession);
       if (requestIdRef.current !== requestId || activeSession.signal.aborted) {
         return;
       }
@@ -150,7 +151,7 @@ export default function DirectMessageScreen({
         setLoading(false);
       }
     }
-  }, [activeSession, helper.id, scrollToBottom]);
+  }, [activeSession, fetchMessages, participantId, scrollToBottom]);
 
   useEffect(() => {
     void loadMessages();
@@ -164,7 +165,7 @@ export default function DirectMessageScreen({
   }, []);
 
   const handleSend = useCallback(async () => {
-    if (!activeSession || sending) return;
+    if (!activeSession || loading || sending) return;
     const trimmed = draft.trim();
     if (!trimmed) return;
 
@@ -173,7 +174,7 @@ export default function DirectMessageScreen({
     setSendError(null);
 
     try {
-      const created = await sendHelperMessage(helper.id, trimmed, activeSession);
+      const created = await sendMessage(participantId, trimmed, activeSession);
       if (activeSession.signal.aborted) {
         return;
       }
@@ -191,9 +192,9 @@ export default function DirectMessageScreen({
     } finally {
       setSending(false);
     }
-  }, [activeSession, draft, helper.id, scrollToBottom, sending]);
+  }, [activeSession, draft, loading, participantId, scrollToBottom, sendMessage, sending]);
 
-  const canSend = Boolean(activeSession && draft.trim().length > 0 && !sending);
+  const canSend = Boolean(activeSession && draft.trim().length > 0 && !loading && !sending);
 
   return (
     <View style={styles.screen} accessibilityViewIsModal>
@@ -201,20 +202,24 @@ export default function DirectMessageScreen({
         <Pressable
           testID="dm-back-button"
           accessibilityRole="button"
-          accessibilityLabel="Back to profile"
+          accessibilityLabel={backLabel}
           onPress={onBackToProfile}
           style={({ pressed }) => [styles.backButton, pressed && styles.pressed]}
         >
           <ArrowLeft size={20} color={colors.navy} />
         </Pressable>
-        <Image
-          source={helper.image}
-          resizeMode="cover"
-          style={[styles.avatar, { backgroundColor: helper.color }]}
-        />
+        {helper ? (
+          <Image
+            source={helper.image}
+            resizeMode="cover"
+            style={[styles.avatar, { backgroundColor: helper.color }]}
+          />
+        ) : (
+          <View style={styles.signInIconBadge}><MessageCircle size={19} color={colors.blue} /></View>
+        )}
         <View style={styles.headerTextWrap}>
           <Text style={styles.headerName} numberOfLines={1}>
-            {helper.name}
+            {participantName}
           </Text>
           <Text style={styles.headerSubtitle} numberOfLines={1}>
             {subtitle}
@@ -239,10 +244,10 @@ export default function DirectMessageScreen({
               <MessageCircle size={24} color={colors.blue} strokeWidth={2} />
             </View>
             <Text style={styles.signInTitle}>
-              Sign in to message {helperFirstName}
+              Sign in to message {firstName}
             </Text>
             <Text style={styles.signInCopy}>
-              Sign in with your account to message {helper.name} directly and keep your
+              Sign in with your account to message {participantName} directly and keep your
               conversation saved across visits.
             </Text>
             <Pressable
@@ -259,11 +264,11 @@ export default function DirectMessageScreen({
             </Pressable>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Back to profile"
+              accessibilityLabel={backLabel}
               onPress={onBackToProfile}
               style={({ pressed }) => [styles.secondaryButton, pressed && styles.pressed]}
             >
-              <Text style={styles.secondaryButtonText}>Back to profile</Text>
+              <Text style={styles.secondaryButtonText}>{backLabel}</Text>
             </Pressable>
           </View>
         </View>
@@ -281,6 +286,9 @@ export default function DirectMessageScreen({
             ]}
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
+            refreshControl={client ? (
+              <RefreshControl refreshing={loading} onRefresh={() => { if (!sending) void loadMessages(); }} />
+            ) : undefined}
           >
             {loading ? (
               <View style={styles.stateCard}>
@@ -307,10 +315,11 @@ export default function DirectMessageScreen({
                 <View style={styles.emptyIconBadge}>
                   <MessageCircle size={22} color={colors.blue} strokeWidth={2} />
                 </View>
-                <Text style={styles.emptyTitle}>Say hello to {helperFirstName}</Text>
+                <Text style={styles.emptyTitle}>Say hello to {firstName}</Text>
                 <Text style={styles.emptyCopy}>
-                  Ask about availability, meeting locations, or anything you need help
-                  with before booking.
+                  {client
+                    ? 'Coordinate your booking and share meeting details here.'
+                    : 'Ask about availability, meeting locations, or anything you need help with before booking.'}
                 </Text>
                 <View style={styles.starterList}>
                   {starterPrompts.map(prompt => (
@@ -398,9 +407,9 @@ export default function DirectMessageScreen({
                   setDraft(text);
                   if (sendError) setSendError(null);
                 }}
-                placeholder={`Message ${helperFirstName}...`}
+                placeholder={`Message ${firstName}...`}
                 placeholderTextColor={colors.muted}
-                accessibilityLabel={`Message ${helperFirstName}`}
+                accessibilityLabel={`Message ${firstName}`}
                 multiline
                 maxLength={2000}
                 editable={!sending}

@@ -1,3 +1,4 @@
+import { groupAssistantConversations } from './assistantDashboard';
 import type { Database } from '../types/database.types';
 import { getSupabaseClient, isSupabaseConfigured, type BookingSession } from './supabase';
 
@@ -33,7 +34,7 @@ function assertActiveSignedInSession(session: BookingSession | null | undefined)
     );
   }
   if (!session || session.isAnonymous) {
-    throw new Error('Sign in with your account to message helpers.');
+    throw new Error('Sign in with your account to use messaging.');
   }
   if (session.signal.aborted) {
     throw new Error('Your session changed. Reopen this conversation to continue.');
@@ -87,7 +88,16 @@ function normalizeMessageError(error: unknown, fallback: string): Error {
   return new Error(fallback);
 }
 
-export async function fetchHelperMessages(
+export function fetchHelperMessages(helperId: string, session: BookingSession) {
+  return fetchConversationMessages(session.userId, helperId, session);
+}
+
+export function fetchClientMessagesForAssistant(seekerId: string, session: BookingSession) {
+  return fetchConversationMessages(seekerId, session.userId, session);
+}
+
+async function fetchConversationMessages(
+  seekerId: string,
   helperId: string,
   session: BookingSession,
 ): Promise<DirectMessage[]> {
@@ -99,7 +109,7 @@ export async function fetchHelperMessages(
   const { data, error } = await client
     .from('direct_messages')
     .select(MESSAGE_SELECT)
-    .eq('seeker_id', session.userId)
+    .eq('seeker_id', seekerId)
     .eq('helper_id', helperId)
     .setHeader('Authorization', authorization)
     .abortSignal(session.signal)
@@ -113,7 +123,16 @@ export async function fetchHelperMessages(
   return (data ?? []).map(mapDirectMessage);
 }
 
-export async function sendHelperMessage(
+export function sendHelperMessage(helperId: string, body: string, session: BookingSession) {
+  return sendMessage(session.userId, helperId, body, session);
+}
+
+export function sendAssistantMessage(seekerId: string, body: string, session: BookingSession) {
+  return sendMessage(seekerId, session.userId, body, session);
+}
+
+async function sendMessage(
+  seekerId: string,
   helperId: string,
   body: string,
   session: BookingSession,
@@ -135,7 +154,7 @@ export async function sendHelperMessage(
   const { data, error } = await client
     .from('direct_messages')
     .insert({
-      seeker_id: session.userId,
+      seeker_id: seekerId,
       helper_id: helperId,
       sender_id: session.userId,
       body: trimmed,
@@ -151,4 +170,46 @@ export async function sendHelperMessage(
   }
 
   return mapDirectMessage(data);
+}
+
+export async function fetchAssistantConversations(session: BookingSession) {
+  const client = getSupabaseClient();
+  const authorization = await getMessageAuthorization(session);
+  const latestByClient = new Map<string, DirectMessage>();
+  const pageSize = 200;
+
+  for (let offset = 0; ; offset += pageSize) {
+    const { data, error } = await client
+      .from('direct_messages')
+      .select(MESSAGE_SELECT)
+      .eq('helper_id', session.userId)
+      .setHeader('Authorization', authorization)
+      .abortSignal(session.signal)
+      .order('created_at', { ascending: false })
+      .order('id', { ascending: false })
+      .range(offset, offset + pageSize - 1);
+    assertActiveSignedInSession(session);
+    if (error) throw normalizeMessageError(error, 'Could not load your conversations.');
+    for (const row of data) {
+      if (!latestByClient.has(row.seeker_id)) {
+        latestByClient.set(row.seeker_id, mapDirectMessage(row));
+      }
+    }
+    if (data.length < pageSize) break;
+  }
+
+  const names = new Map<string, string>();
+  const clientIds = [...latestByClient.keys()];
+  for (let offset = 0; offset < clientIds.length; offset += pageSize) {
+    const { data, error } = await client
+      .from('profiles')
+      .select('id, display_name')
+      .in('id', clientIds.slice(offset, offset + pageSize))
+      .setHeader('Authorization', authorization)
+      .abortSignal(session.signal);
+    assertActiveSignedInSession(session);
+    if (error) throw normalizeMessageError(error, 'Could not load client names.');
+    for (const profile of data) names.set(profile.id, profile.display_name);
+  }
+  return groupAssistantConversations([...latestByClient.values()], session.userId, names);
 }

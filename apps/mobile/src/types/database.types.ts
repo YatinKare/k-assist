@@ -808,6 +808,10 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      "save_assistant_availability": {
+        Args: { p_weekly: Json; p_exclusions: Json }
+        Returns: undefined
+      }
       "complete_assistant_profile_setup": {
         Args: { "p_payload"?: Json }
         Returns: Json

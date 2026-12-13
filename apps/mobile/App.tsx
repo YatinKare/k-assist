@@ -288,7 +288,7 @@ function Shell() {
 
   const tabAuthPromptMessage =
     tabAuthIntent === 'helper-mode'
-      ? 'Sign in or create an account to switch to Helper mode.'
+      ? 'Sign in or create an account to switch to Assistant mode.'
       : tabAuthIntent === 'bookings'
         ? 'Sign in or create an account to view and manage your bookings.'
         : null;
@@ -454,16 +454,9 @@ function Shell() {
         >
           <HelperModeScreen
             session={bookingSession}
-            bookings={bookings}
             services={services}
-            helpers={helpers}
-            bookingsLoading={bookingsLoading}
-            catalogLoading={catalogLoading}
-            bookingsUnavailable={!!bookingsError}
-            catalogUnavailable={!!catalogError}
-            onProfilePublished={loadCatalog}
             onRefreshCatalog={loadCatalog}
-            onSwitchToSeeker={() => handleSelectRole('seeker')}
+            onSwitchToClient={() => handleSelectRole('seeker')}
           />
         </View>
       ) : null}
@@ -580,8 +573,8 @@ function Shell() {
               accessibilityRole="button"
               accessibilityLabel={
                 roleMode === 'seeker'
-                  ? 'Switch to Helper mode'
-                  : 'Switch to Seeker mode'
+                  ? 'Switch to Assistant mode'
+                  : 'Switch to Client mode'
               }
               onPress={handleToggleRole}
               style={({ pressed }) => [
@@ -595,7 +588,7 @@ function Shell() {
                 <Compass size={20} color={colors.blue} strokeWidth={2} />
               )}
               <Text style={styles.roleFabLabel}>
-                {roleMode === 'seeker' ? 'Helper' : 'Seeker'}
+                {roleMode === 'seeker' ? 'Assistant' : 'Client'}
               </Text>
             </Pressable>
           </LiquidGlassSurface>

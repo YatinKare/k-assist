@@ -30,10 +30,11 @@ type WeeklyAvailabilityEditorProps = {
   exclusions?: DateExclusionDraft[];
   onChangeExclusions?: (next: DateExclusionDraft[]) => void;
   showExclusions?: boolean;
+  showExclusionReason?: boolean;
 };
 
 type ActivePicker = {
-  dayOfWeek: number;
+  index: number;
   field: 'start_minute' | 'end_minute';
   value: Date;
 };
@@ -44,19 +45,16 @@ export default function WeeklyAvailabilityEditor({
   exclusions = [],
   onChangeExclusions,
   showExclusions = true,
+  showExclusionReason = true,
 }: WeeklyAvailabilityEditorProps) {
   const [activePicker, setActivePicker] = useState<ActivePicker | null>(null);
   const [newExclusionDate, setNewExclusionDate] = useState('');
   const [newExclusionReason, setNewExclusionReason] = useState('');
   const [exclusionError, setExclusionError] = useState<string | null>(null);
 
-  const windowByDay = new Map<number, WeeklyAvailabilityWindow>(
-    windows.map((entry) => [entry.day_of_week, entry]),
-  );
-
   const toggleDay = (dayOfWeek: number) => {
     void Haptics.selectionAsync();
-    if (windowByDay.has(dayOfWeek)) {
+    if (windows.some(entry => entry.day_of_week === dayOfWeek)) {
       onChangeWindows(windows.filter((entry) => entry.day_of_week !== dayOfWeek));
     } else {
       onChangeWindows([
@@ -67,28 +65,28 @@ export default function WeeklyAvailabilityEditor({
   };
 
   const applyTimeChange = (
-    dayOfWeek: number,
+    index: number,
     field: 'start_minute' | 'end_minute',
     selectedDate: Date,
   ) => {
     const pickedMinutes = pickerDateToMinutes(selectedDate, field === 'end_minute');
     onChangeWindows(
-      windows.map((entry) => {
-        if (entry.day_of_week !== dayOfWeek) return entry;
+      windows.map((entry, entryIndex) => {
+        if (entryIndex !== index) return entry;
         if (field === 'start_minute') {
-          const safeStart = Math.min(pickedMinutes, 1380);
+          const safeStart = Math.min(pickedMinutes, 1410);
           const safeEnd = entry.end_minute > safeStart ? entry.end_minute : Math.min(1440, safeStart + 60);
           return { ...entry, start_minute: safeStart, end_minute: safeEnd };
         }
-        const safeEnd = Math.max(pickedMinutes, 60);
+        const safeEnd = Math.max(pickedMinutes, 30);
         const safeStart = entry.start_minute < safeEnd ? entry.start_minute : Math.max(0, safeEnd - 60);
         return { ...entry, start_minute: safeStart, end_minute: safeEnd };
       }),
     );
   };
 
-  const openTimePicker = (dayOfWeek: number, field: 'start_minute' | 'end_minute') => {
-    const existing = windowByDay.get(dayOfWeek);
+  const openTimePicker = (index: number, field: 'start_minute' | 'end_minute') => {
+    const existing = windows[index];
     if (!existing) return;
     void Haptics.selectionAsync();
 
@@ -97,13 +95,13 @@ export default function WeeklyAvailabilityEditor({
       const stepped = field === 'start_minute'
         ? (current + 60 > 1320 ? 480 : current + 60)
         : (current + 60 > 1440 ? 600 : current + 60);
-      applyTimeChange(dayOfWeek, field, minutesToPickerDate(stepped));
+      applyTimeChange(index, field, minutesToPickerDate(stepped));
       return;
     }
 
     const currentMinutes = existing[field] === 1440 ? 1410 : existing[field];
     setActivePicker({
-      dayOfWeek,
+      index,
       field,
       value: minutesToPickerDate(currentMinutes),
     });
@@ -116,7 +114,7 @@ export default function WeeklyAvailabilityEditor({
       const target = activePicker;
       setActivePicker(null);
       if (event.type === 'set' && selectedDate) {
-        applyTimeChange(target.dayOfWeek, target.field, selectedDate);
+        applyTimeChange(target.index, target.field, selectedDate);
       }
       return;
     }
@@ -128,7 +126,7 @@ export default function WeeklyAvailabilityEditor({
 
   const handleConfirmIosPicker = () => {
     if (!activePicker) return;
-    applyTimeChange(activePicker.dayOfWeek, activePicker.field, activePicker.value);
+    applyTimeChange(activePicker.index, activePicker.field, activePicker.value);
     setActivePicker(null);
   };
 
@@ -165,8 +163,10 @@ export default function WeeklyAvailabilityEditor({
     <View style={styles.container}>
       <View style={styles.daysList}>
         {WEEKDAY_OPTIONS.map(({ dayOfWeek, short, label }) => {
-          const entry = windowByDay.get(dayOfWeek);
-          const enabled = Boolean(entry);
+          const ranges = windows.flatMap((entry, index) =>
+            entry.day_of_week === dayOfWeek ? [{ entry, index }] : [],
+          );
+          const enabled = ranges.length > 0;
           return (
             <View key={dayOfWeek} style={[styles.dayRow, !enabled && styles.dayRowOff]}>
               <Pressable
@@ -185,32 +185,36 @@ export default function WeeklyAvailabilityEditor({
                 </Text>
               </Pressable>
 
-              {entry ? (
-                <View style={styles.timeRangeRow}>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={`${label} start time ${minutesToTimeLabel(entry.start_minute)}`}
-                    onPress={() => openTimePicker(dayOfWeek, 'start_minute')}
-                    style={({ pressed }) => [styles.timePill, pressed && styles.pressed]}
-                  >
-                    <Clock size={13} color={colors.blue} strokeWidth={2} />
-                    <Text style={styles.timePillText}>
-                      {minutesToTimeLabel(entry.start_minute)}
-                    </Text>
-                  </Pressable>
-                  <Text style={styles.timeDash}>–</Text>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={`${label} end time ${minutesToTimeLabel(entry.end_minute)}`}
-                    onPress={() => openTimePicker(dayOfWeek, 'end_minute')}
-                    style={({ pressed }) => [styles.timePill, pressed && styles.pressed]}
-                  >
-                    <Clock size={13} color={colors.blue} strokeWidth={2} />
-                    <Text style={styles.timePillText}>
-                      {minutesToTimeLabel(entry.end_minute)}
-                    </Text>
-                  </Pressable>
-                  <Text style={styles.kstLabel}>KST</Text>
+              {enabled ? (
+                <View style={styles.ranges}>
+                  {ranges.map(({ entry, index }) => (
+                    <View key={index} style={styles.timeRangeRow}>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`${label} start time ${minutesToTimeLabel(entry.start_minute)}`}
+                        onPress={() => openTimePicker(index, 'start_minute')}
+                        style={({ pressed }) => [styles.timePill, pressed && styles.pressed]}
+                      >
+                        <Clock size={13} color={colors.blue} strokeWidth={2} />
+                        <Text style={styles.timePillText}>
+                          {minutesToTimeLabel(entry.start_minute)}
+                        </Text>
+                      </Pressable>
+                      <Text style={styles.timeDash}>–</Text>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`${label} end time ${minutesToTimeLabel(entry.end_minute)}`}
+                        onPress={() => openTimePicker(index, 'end_minute')}
+                        style={({ pressed }) => [styles.timePill, pressed && styles.pressed]}
+                      >
+                        <Clock size={13} color={colors.blue} strokeWidth={2} />
+                        <Text style={styles.timePillText}>
+                          {minutesToTimeLabel(entry.end_minute)}
+                        </Text>
+                      </Pressable>
+                      <Text style={styles.kstLabel}>KST</Text>
+                    </View>
+                  ))}
                 </View>
               ) : (
                 <Text style={styles.offLabel}>Unavailable</Text>
@@ -243,13 +247,13 @@ export default function WeeklyAvailabilityEditor({
               autoCorrect={false}
               style={[styles.input, styles.dateInput]}
             />
-            <TextInput
+            {showExclusionReason && <TextInput
               value={newExclusionReason}
               onChangeText={setNewExclusionReason}
               placeholder="Reason (optional)"
               placeholderTextColor={colors.muted}
               style={[styles.input, styles.reasonInput]}
-            />
+            />}
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Add excluded date"
@@ -378,6 +382,7 @@ const styles = StyleSheet.create({
   dayToggleTextActive: {
     color: colors.white,
   },
+  ranges: { gap: 5 },
   timeRangeRow: {
     flex: 1,
     flexDirection: 'row',

@@ -94,7 +94,7 @@ function isMissingSchemaError(error: { code?: string; message?: string } | null 
   );
 }
 
-async function getSessionAuthorization(session: BookingSession): Promise<string> {
+export async function getAssistantSessionAuthorization(session: BookingSession): Promise<string> {
   if (session.signal.aborted) {
     throw new Error('Your session changed. Please reopen Assistant mode to continue.');
   }
@@ -295,7 +295,7 @@ export async function fetchAssistantAccountState(
   session: BookingSession,
 ): Promise<AssistantAccountState> {
   const client = getSupabaseClient();
-  const authorization = await getSessionAuthorization(session);
+  const authorization = await getAssistantSessionAuthorization(session);
   const cachedDraft = await readCachedAssistantDraft(session.userId);
 
   let schemaPending = false;
@@ -504,7 +504,7 @@ export async function saveAssistantApplicationDraft(
 
   try {
     const client = getSupabaseClient();
-    const authorization = await getSessionAuthorization(session);
+    const authorization = await getAssistantSessionAuthorization(session);
     const payload = buildApplicationWritePayload(nextDraft, profileId, session.userId, targetStatus);
 
     const { data, error } = await client
@@ -544,7 +544,7 @@ export async function submitAssistantApplication(
   }
 
   const client = getSupabaseClient();
-  const authorization = await getSessionAuthorization(session);
+  const authorization = await getAssistantSessionAuthorization(session);
   const payload = {
     ...buildApplicationWritePayload(draft, profileId, session.userId, 'submitted'),
     submitted_at: new Date().toISOString(),
@@ -571,7 +571,7 @@ export async function completeAssistantProfileSetup(
   session: BookingSession,
 ): Promise<{ profileId: string; assistantStatus: AssistantStatus }> {
   const client = getSupabaseClient();
-  const authorization = await getSessionAuthorization(session);
+  const authorization = await getAssistantSessionAuthorization(session);
 
   const { data, error } = await client
     .rpc('complete_assistant_profile_setup', {
