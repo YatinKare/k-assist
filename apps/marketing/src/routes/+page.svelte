@@ -17,50 +17,7 @@
   let dialog;
   let activeService = $state(0);
   let serviceButtons = [];
-  const services = [
-    {
-      title: "Bank visits",
-      detail: "A familiar face for the unfamiliar paperwork.",
-      icon: Landmark,
-      position: "0% 0%",
-      alt: "A cream bank building floating among cobalt-blue clouds",
-    },
-    {
-      title: "Phone setup",
-      detail: "Get connected, with someone who knows the process.",
-      icon: Smartphone,
-      position: "100% 0%",
-      alt: "An illustrated smartphone and SIM card floating in the clouds",
-    },
-    {
-      title: "Government forms",
-      detail: "Work through forms and appointments together.",
-      icon: FileText,
-      position: "0% 50%",
-      alt: "An illustrated document and stamp among white clouds",
-    },
-    {
-      title: "Housing appointments",
-      detail: "Bring someone along to your next viewing.",
-      icon: House,
-      position: "100% 50%",
-      alt: "A small illustrated apartment building with a golden key in the sky",
-    },
-    {
-      title: "University admin",
-      detail: "A helping hand with campus life and administration.",
-      icon: GraduationCap,
-      position: "0% 100%",
-      alt: "An illustrated university, graduation cap and book on a cloud",
-    },
-    {
-      title: "Shopping & reservations",
-      detail: "Help with shopping, travel plans and reservations.",
-      icon: Luggage,
-      position: "100% 100%",
-      alt: "An illustrated suitcase, shopping bag and ticket in a cobalt sky",
-    },
-  ];
+  import { services } from "../lib/servicesCatalog.js";
 
   function interest(value) {
     role = value;
@@ -100,9 +57,9 @@
     </a>
     <nav class="main-nav" aria-label="Main navigation">
       <a href="#help">The help</a><a href="#how">The process</a><a
-        href="#helpers"
+        href="#assistants"
       >
-        For helpers
+        For assistants
       </a>
     </nav>
   </header>
@@ -180,16 +137,17 @@
           <div class="grain" aria-hidden="true"></div>
         </div>
       </div>
+      <p class="service-descriptions">{#each services as service, i}<span><strong>{service.title}:</strong> {service.detail}{i < services.length - 1 ? " · " : ""}</span>{/each}</p>
     </section>
 
     <BookingJourney />
 
     <section
-      id="helpers"
-      class="helper-section wrap"
-      aria-labelledby="helper-title"
+      id="assistants"
+      class="assistant-section wrap"
+      aria-labelledby="assistant-title"
     >
-      <div class="helper-visual">
+      <div class="assistant-visual">
         <img
           src={asset("/cloud-path.webp")}
           alt="Two welcoming doorways on cloud islands connected by a path, with a globe floating between them"
@@ -199,8 +157,8 @@
         />
         <div class="grain" aria-hidden="true"></div>
       </div>
-      <div class="helper-copy">
-        <h2 id="helper-title">
+      <div class="assistant-copy">
+        <h2 id="assistant-title">
           Help someone<br />from home<br /><span class="animated-phrase">
             feel at home here.
           </span>
@@ -225,9 +183,9 @@
       <nav class="footer-nav" aria-label="Footer navigation">
         <h3>Explore</h3>
         <a href="#help">What we help with</a><a href="#how">How it works</a><a
-          href="#helpers"
+          href="#assistants"
         >
-          For helpers
+          For assistants
         </a>
       </nav>
       <div class="footer-status">
@@ -245,12 +203,12 @@
     <div class="footer-bottom wrap">
       <span>© {new Date().getFullYear()} K-Assist</span><a href="#top">
         Back to top
-      </a><span>Built for a little more belonging.</span>
+      </a><span class="legal-links"><a href="/privacy">Privacy Policy</a><a href="/terms">Terms of Service</a><a href="mailto:yatin.kare@gmail.com">Contact</a></span>
     </div>
   </footer>
   <GlassDock
     onAssistance={() => interest("assistance")}
-    onHelper={() => interest("helper")}
+    onAssistant={() => interest("assistant")}
   />
 </div>
 
@@ -273,7 +231,7 @@
   <h2>
     {complete
       ? "Thanks for trying it."
-      : role === "helper"
+      : role === "assistant"
         ? "Lend a little local know-how."
         : "A helping hand from home."}
   </h2>
@@ -287,7 +245,7 @@
     </button>
   {:else}
     <p>
-      {role === "helper"
+      {role === "assistant"
         ? "Interested in helping someone from your country settle into life in Korea?"
         : "Interested in practical help from someone from your country who already lives in Korea?"}
       We’re exploring interest before opening bookings.
@@ -569,7 +527,27 @@
     animation: scene-in 0.35s ease-out;
   }
 
-  .helper-section {
+  .service-descriptions {
+    margin: 26px 0 0;
+    color: #536785;
+    font-size: 14px;
+    line-height: 1.75;
+  }
+  .service-descriptions strong {
+    color: #18315b;
+    font-weight: 700;
+  }
+  .legal-links {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 16px;
+  }
+  .legal-links a {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
+  .assistant-section {
     display: grid;
     grid-template-columns: 1.05fr 1fr;
     gap: 90px;
@@ -577,20 +555,20 @@
     padding-top: 120px;
     padding-bottom: 120px;
   }
-  .helper-visual {
+  .assistant-visual {
     aspect-ratio: 1;
     position: relative;
     overflow: hidden;
     border-radius: 50% 50% 28px 28px;
     background: #2f63e8;
   }
-  .helper-visual img {
+  .assistant-visual img {
     width: 100%;
     height: 100%;
     object-fit: cover;
     display: block;
   }
-  .helper-copy h2 {
+  .assistant-copy h2 {
     text-wrap: balance;
     font-size: clamp(34px, 3.6vw, 48px);
     line-height: 1.22;
@@ -612,7 +590,7 @@
     background: linear-gradient(90deg, #3270df, #9fbfff, transparent);
     animation: underline-breathe 6s ease-in-out infinite;
   }
-  .helper-copy > p {
+  .assistant-copy > p {
     font-size: 17px;
     line-height: 1.85;
     color: #536785;
@@ -862,13 +840,13 @@
     .service-preview {
       height: 500px;
     }
-    .helper-section {
+    .assistant-section {
       gap: 50px;
     }
     .footer-main {
       gap: 35px;
     }
-    .helper-copy h2 {
+    .assistant-copy h2 {
       text-wrap: balance;
       font-size: 37px;
     }
@@ -979,24 +957,24 @@
       box-shadow: 0 10px 25px #12366a15;
     }
 
-    .helper-section {
+    .assistant-section {
       grid-template-columns: 1fr;
       gap: 38px;
       padding-top: 70px;
       padding-bottom: 80px;
     }
-    .helper-visual {
+    .assistant-visual {
       max-width: 450px;
       width: 100%;
       margin: auto;
     }
-    .helper-copy h2 {
+    .assistant-copy h2 {
       text-wrap: balance;
       font-size: 36px;
       line-height: 1.25;
       letter-spacing: -1.7px;
     }
-    .helper-copy > p {
+    .assistant-copy > p {
       font-size: 16px;
       line-height: 1.8;
       margin-top: 28px;
@@ -1072,7 +1050,7 @@
     .hero-copy > p {
       font-size: 16px;
     }
-    .helper-copy h2 {
+    .assistant-copy h2 {
       text-wrap: balance;
       font-size: 31px;
     }

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   AccessibilityInfo,
   Keyboard,
+  Linking,
   Platform,
   ScrollView,
   StyleSheet,
@@ -15,6 +16,7 @@ import { ArrowLeft } from 'lucide-react-native';
 import { colors } from './data';
 import type { AuthOutcome, EmailAuthMode, PendingAuthAction } from './useAuthSession';
 import { DEFAULT_RESEND_COOLDOWN_SECONDS, extractCooldownSeconds, validateEmailInput, validatePasswordInput } from './lib/authErrors';
+import { LEGAL_URLS, SUPPORT_MAILTO } from './lib/legal';
 
 type AccountScreenProps = {
   accountEmail: string | undefined;
@@ -267,6 +269,10 @@ export default function AccountScreen({
     </HelperText>
   );
 
+  async function openExternal(url: string) {
+    try { if (await Linking.canOpenURL(url)) await Linking.openURL(url); } catch { /* Keep the account screen usable if no handler is available. */ }
+  }
+
   return (
     <ScrollView
       style={styles.screen}
@@ -403,8 +409,8 @@ export default function AccountScreen({
         <>
           <Text testID="auth-prompt-copy" style={styles.copy}>
             {promptMessage ?? (creating
-              ? 'Create an account to book services, message helpers, or switch to Helper mode.'
-              : 'You’re browsing as a guest. Sign in to confirm bookings, message helpers, or switch to Helper mode.')}
+              ? 'Create an account to book services, message assistants, or switch to Assistant mode.'
+              : 'You’re browsing as a guest. Sign in to confirm bookings, message assistants, or switch to Assistant mode.')}
           </Text>
           <View style={styles.card}>
             {!configured && <HelperText type="error" padding="none" visible>Account sign-in is unavailable.</HelperText>}
@@ -482,12 +488,19 @@ export default function AccountScreen({
           </View>
         </>
       )}
+      <View style={styles.legalLinks}>
+        <Text accessibilityRole="link" onPress={() => void openExternal(LEGAL_URLS.privacy)} style={styles.legalLink}>Privacy Policy</Text>
+        <Text accessibilityRole="link" onPress={() => void openExternal(LEGAL_URLS.terms)} style={styles.legalLink}>Terms of Service</Text>
+        <Text accessibilityRole="link" onPress={() => void openExternal(SUPPORT_MAILTO)} style={styles.legalLink}>Contact</Text>
+      </View>
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.cream },
+  legalLinks: { flexDirection: 'row', justifyContent: 'center', flexWrap: 'wrap', gap: 16, paddingTop: 8 },
+  legalLink: { color: colors.muted, fontSize: 12, textDecorationLine: 'underline' },
   content: { paddingHorizontal: 20, paddingTop: 12, paddingBottom: 108, gap: 12 },
   back: { alignSelf: 'flex-start', marginBottom: 4 },
   heading: {
