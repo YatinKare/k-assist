@@ -42,7 +42,7 @@ import type { MarkedDates, Theme } from 'react-native-calendars/src/types';
 import OperatingAreaMap from './components/OperatingAreaMap';
 import { colors } from './data';
 import { LiquidGlassGroup, LiquidGlassSurface } from './lib/liquidGlass';
-import { BANK_TRANSFER_DETAILS, type PlatformBankSettings } from './lib/bankTransfer';
+import type { BankSettingsLoadResult } from './lib/bankTransfer';
 import {
   createBooking,
   fetchAssistantAvailability,
@@ -223,7 +223,7 @@ export default function BookingFlow({
   const [loadingAvailability, setLoadingAvailability] = useState(true);
   const [availabilityError, setAvailabilityError] = useState<string | null>(null);
 
-  const [bankSettings, setBankSettings] = useState<PlatformBankSettings>(BANK_TRANSFER_DETAILS);
+  const [bankSettingsState, setBankSettingsState] = useState<'loading' | BankSettingsLoadResult>('loading');
 
   const [selectedDateKey, setSelectedDateKey] = useState<string | null>(null);
   const [selectedStartMinute, setSelectedStartMinute] = useState<number | null>(null);
@@ -265,17 +265,17 @@ export default function BookingFlow({
     };
   }, []);
 
-  useEffect(() => {
-    let active = true;
-    void fetchPlatformBankSettings().then((settings) => {
-      if (active && mountedRef.current) {
-        setBankSettings(settings);
-      }
-    });
-    return () => {
-      active = false;
-    };
+  const loadBankSettings = useCallback(async () => {
+    setBankSettingsState('loading');
+    const result = await fetchPlatformBankSettings();
+    if (mountedRef.current) {
+      setBankSettingsState(result);
+    }
   }, []);
+
+  useEffect(() => {
+    void loadBankSettings();
+  }, [loadBankSettings]);
 
   const loadAvailability = useCallback(async () => {
     setLoadingAvailability(true);
@@ -652,8 +652,9 @@ export default function BookingFlow({
             <Text style={styles.heroEyebrow}>BOOKING SAVED</Text>
             <Text style={styles.heroTitle}>Reservation requested</Text>
             <Text style={styles.heroSubtitle}>
-              Your booking is saved. Send the bank transfer below so K-Assist can verify your
-              payment.
+              {bankSettingsState !== 'loading' && bankSettingsState.status === 'ready'
+                ? 'Your booking is saved. Send the bank transfer below so K-Assist can verify your payment.'
+                : 'Your booking is saved. Our team will follow up once bank transfer instructions are available.'}
             </Text>
             {session && !session.isAnonymous && session.email?.trim() && emailConfirmation !== 'idle' ? (
               <View
@@ -763,40 +764,68 @@ export default function BookingFlow({
               </View>
               <Text style={styles.cardHeadingInline}>K-Assist bank transfer instructions</Text>
             </View>
-            <View style={styles.detailRow}>
-              <Text style={styles.detailLabel}>Bank</Text>
-              <Text style={styles.detailValue}>{bankSettings.bankName}</Text>
-            </View>
-            <View style={styles.detailRow}>
-              <Text style={styles.detailLabel}>Account number</Text>
-              <Text style={styles.detailValue} selectable>
-                {bankSettings.accountNumber}
-              </Text>
-            </View>
-            <View style={styles.detailRow}>
-              <Text style={styles.detailLabel}>Account holder</Text>
-              <Text style={styles.detailValue}>{bankSettings.accountHolder}</Text>
-            </View>
-            <View style={[styles.detailRow, styles.detailRowLast]}>
-              <Text style={styles.detailLabel}>Exact amount</Text>
-              <View style={styles.priceStackRight}>
-                <Text style={styles.detailValueStrong}>
-                  {formatKrw(confirmedBooking.quotedPriceKrw)}
-                </Text>
-                {approxConfirmedPrice ? (
-                  <Text style={styles.detailApprox}>{approxConfirmedPrice}</Text>
-                ) : null}
+            {bankSettingsState === 'loading' ? (
+              <View style={styles.detailRow}>
+                <ActivityIndicator size="small" color={colors.blue} />
+                <Text style={styles.detailLabel}>Loading verified bank transfer details…</Text>
               </View>
-            </View>
-            <View style={styles.memoHighlight}>
-              <Text style={styles.memoLabel}>Transfer memo</Text>
-              <Text style={styles.memoCode} selectable>
-                {confirmedBooking.referenceCode}
-              </Text>
-              <Text style={styles.memoHint}>
-                {bankSettings.note}
-              </Text>
-            </View>
+            ) : bankSettingsState.status === 'ready' ? (
+              <>
+                <View style={styles.detailRow}>
+                  <Text style={styles.detailLabel}>Bank</Text>
+                  <Text style={styles.detailValue}>{bankSettingsState.settings.bankName}</Text>
+                </View>
+                <View style={styles.detailRow}>
+                  <Text style={styles.detailLabel}>Account number</Text>
+                  <Text style={styles.detailValue} selectable>
+                    {bankSettingsState.settings.accountNumber}
+                  </Text>
+                </View>
+                <View style={styles.detailRow}>
+                  <Text style={styles.detailLabel}>Account holder</Text>
+                  <Text style={styles.detailValue}>{bankSettingsState.settings.accountHolder}</Text>
+                </View>
+                <View style={[styles.detailRow, styles.detailRowLast]}>
+                  <Text style={styles.detailLabel}>Exact amount</Text>
+                  <View style={styles.priceStackRight}>
+                    <Text style={styles.detailValueStrong}>
+                      {formatKrw(confirmedBooking.quotedPriceKrw)}
+                    </Text>
+                    {approxConfirmedPrice ? (
+                      <Text style={styles.detailApprox}>{approxConfirmedPrice}</Text>
+                    ) : null}
+                  </View>
+                </View>
+                <View style={styles.memoHighlight}>
+                  <Text style={styles.memoLabel}>Transfer memo</Text>
+                  <Text style={styles.memoCode} selectable>
+                    {confirmedBooking.referenceCode}
+                  </Text>
+                  <Text style={styles.memoHint}>
+                    {bankSettingsState.settings.note}
+                  </Text>
+                </View>
+              </>
+            ) : (
+              <View style={{ gap: 8 }}>
+                <Text style={styles.transferMemo}>
+                  {bankSettingsState.reason === 'load_failed'
+                    ? 'Could not load K-Assist bank transfer details right now. Your booking is saved — check My Bookings or retry below.'
+                    : 'Bank transfer details are currently unavailable while payment setup is being finalized. Your booking is saved under reference ' +
+                      confirmedBooking.referenceCode +
+                      ' and our team will share payment instructions shortly.'}
+                </Text>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Retry loading bank details"
+                  onPress={() => void loadBankSettings()}
+                  style={({ pressed }) => [styles.retryButton, pressed && styles.pressed]}
+                >
+                  <RefreshCw size={14} color={colors.blue} strokeWidth={2} />
+                  <Text style={styles.retryButtonText}>Check transfer details again</Text>
+                </Pressable>
+              </View>
+            )}
           </View>
         </ScrollView>
 
@@ -1097,15 +1126,38 @@ export default function BookingFlow({
                   </View>
                   <Text style={styles.cardHeadingInline}>Bank transfer (K-Assist)</Text>
                 </View>
-                <Text style={styles.transferAccount} selectable>
-                  {bankSettings.bankName} · {bankSettings.accountNumber}
-                </Text>
-                <Text style={styles.transferHolder}>{bankSettings.accountHolder}</Text>
-                <Text style={styles.transferMemo}>
-                  After requesting, transfer{' '}
-                  <Text style={styles.transferMemoCode}>{formatKrw(totalPriceKrw)}</Text> using
-                  your booking reference code as the memo.
-                </Text>
+                {bankSettingsState === 'loading' ? (
+                  <Text style={styles.transferMemo}>Loading verified bank transfer details…</Text>
+                ) : bankSettingsState.status === 'ready' ? (
+                  <>
+                    <Text style={styles.transferAccount} selectable>
+                      {bankSettingsState.settings.bankName} · {bankSettingsState.settings.accountNumber}
+                    </Text>
+                    <Text style={styles.transferHolder}>{bankSettingsState.settings.accountHolder}</Text>
+                    <Text style={styles.transferMemo}>
+                      After requesting, transfer{' '}
+                      <Text style={styles.transferMemoCode}>{formatKrw(totalPriceKrw)}</Text> using
+                      your booking reference code as the memo.
+                    </Text>
+                  </>
+                ) : (
+                  <View style={{ gap: 8 }}>
+                    <Text style={styles.transferMemo}>
+                      {bankSettingsState.reason === 'load_failed'
+                        ? 'Bank transfer details could not be loaded right now. You can still reserve your time — transfer details will be available in My Bookings once loaded.'
+                        : 'Manual bank transfer details are currently unavailable while payment setup is being finalized. You can still request this booking now.'}
+                    </Text>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="Retry loading bank details"
+                      onPress={() => void loadBankSettings()}
+                      style={({ pressed }) => [styles.retryButton, pressed && styles.pressed]}
+                    >
+                      <RefreshCw size={14} color={colors.blue} strokeWidth={2} />
+                      <Text style={styles.retryButtonText}>Retry</Text>
+                    </Pressable>
+                  </View>
+                )}
               </View>
             </ScrollView>
 

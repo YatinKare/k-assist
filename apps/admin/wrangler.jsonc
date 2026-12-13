@@ -10,6 +10,7 @@
   //   ADMIN_SESSION_SECRET
   //   SUPABASE_URL
   //   SUPABASE_SERVICE_ROLE_KEY
+  //   CARTO_BASEMAP_API_KEY (for server-side basemap tile proxy)
   //
   // To bind a custom domain when ready:
   // "routes": [

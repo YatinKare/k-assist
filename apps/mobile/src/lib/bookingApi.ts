@@ -1,6 +1,11 @@
 import type { ImageSourcePropType } from 'react-native';
 import type { Database } from '../types/database.types';
-import { BANK_TRANSFER_DETAILS, type PlatformBankSettings } from './bankTransfer';
+import {
+  isConfiguredBankSettings,
+  type BankSettingsLoadResult,
+  type PlatformBankSettings,
+} from './bankTransfer';
+import { normalizeNationalityList } from './assistantApplicationValidation';
 import {
   addDaysToDateKey,
   calculateCommissionSplit,
@@ -21,7 +26,7 @@ export type BookingStatus = Database['public']['Enums']['booking_status'];
 export type PaymentMethod = Database['public']['Enums']['payment_method'];
 export type PaymentStatus = Database['public']['Enums']['payment_status'];
 export type { PayoutStatus, RefundStatus } from './format';
-export type { PlatformBankSettings } from './bankTransfer';
+export type { BankSettingsLoadResult, PlatformBankSettings } from './bankTransfer';
 
 export type ServiceItem = {
   id: string;
@@ -56,6 +61,7 @@ export type HelperProfile = {
   slug: string;
   name: string;
   country: string;
+  nationalities: string[];
   languages: string[];
   city: string;
   area: string;
@@ -436,7 +442,7 @@ const FALLBACK_SERVICE_RATES: Record<
   shopping: { defaultRate: 18000, minRate: 15000, maxRate: 28000 },
 };
 
-export async function fetchPlatformBankSettings(): Promise<PlatformBankSettings> {
+export async function fetchPlatformBankSettings(): Promise<BankSettingsLoadResult> {
   try {
     const client = getSupabaseClient();
     const { data, error } = await client
@@ -445,22 +451,33 @@ export async function fetchPlatformBankSettings(): Promise<PlatformBankSettings>
       .eq('id', 1)
       .maybeSingle();
 
-    if (error || !data) {
-      return BANK_TRANSFER_DETAILS;
+    if (error) {
+      return { status: 'unavailable', reason: 'load_failed' };
+    }
+    if (!data) {
+      return { status: 'unavailable', reason: 'not_configured' };
     }
 
-    return {
-      bankName: data.bank_name?.trim() || BANK_TRANSFER_DETAILS.bankName,
-      accountHolder: data.bank_account_holder?.trim() || BANK_TRANSFER_DETAILS.accountHolder,
-      accountNumber: data.bank_account_number?.trim() || BANK_TRANSFER_DETAILS.accountNumber,
-      note: data.bank_transfer_note?.trim() || BANK_TRANSFER_DETAILS.note,
+    const candidate: PlatformBankSettings = {
+      bankName: data.bank_name?.trim() ?? '',
+      accountHolder: data.bank_account_holder?.trim() ?? '',
+      accountNumber: data.bank_account_number?.trim() ?? '',
+      note:
+        data.bank_transfer_note?.trim() ||
+        'Include your booking reference code as the transfer memo.',
       commissionRateBps:
         typeof data.commission_rate_bps === 'number'
           ? data.commission_rate_bps
-          : BANK_TRANSFER_DETAILS.commissionRateBps,
+          : DEFAULT_COMMISSION_RATE_BPS,
     };
+
+    if (!isConfiguredBankSettings(candidate)) {
+      return { status: 'unavailable', reason: 'not_configured' };
+    }
+
+    return { status: 'ready', settings: candidate };
   } catch {
-    return BANK_TRANSFER_DETAILS;
+    return { status: 'unavailable', reason: 'load_failed' };
   }
 }
 
@@ -481,7 +498,7 @@ export async function fetchCatalog(): Promise<{
     client
       .from('profiles')
       .select(
-        'id, slug, display_name, country, languages, city, area, tagline, bio, hourly_rate_krw, accent_color, availability_summary, avatar_url, public_area_lat, public_area_lng, public_area_label, operating_radius_km',
+        'id, slug, display_name, country, nationalities, languages, city, area, tagline, bio, hourly_rate_krw, accent_color, availability_summary, avatar_url, public_area_lat, public_area_lng, public_area_label, operating_radius_km',
       )
       .eq('role', 'helper')
       .eq('is_active', true)
@@ -530,6 +547,7 @@ export async function fetchCatalog(): Promise<{
     slug: string | null;
     display_name: string;
     country: string | null;
+    nationalities?: string[];
     languages: string[];
     city: string;
     area: string | null;
@@ -547,18 +565,31 @@ export async function fetchCatalog(): Promise<{
 
   if (helpersWithAreaRes.error) {
     if (isMissingSchemaError(helpersWithAreaRes.error)) {
-      const legacyHelpersRes = await client
+      const retryWithoutNationalities = await client
         .from('profiles')
         .select(
-          'id, slug, display_name, country, languages, city, area, tagline, bio, hourly_rate_krw, accent_color, availability_summary, avatar_url',
+          'id, slug, display_name, country, languages, city, area, tagline, bio, hourly_rate_krw, accent_color, availability_summary, avatar_url, public_area_lat, public_area_lng, public_area_label, operating_radius_km',
         )
         .eq('role', 'helper')
         .eq('is_active', true)
+        .eq('assistant_status', 'active')
         .order('display_name', { ascending: true });
-      if (legacyHelpersRes.error) {
-        throw new Error(`Failed to load assistants: ${legacyHelpersRes.error.message}`);
+      if (!retryWithoutNationalities.error) {
+        helperRows = retryWithoutNationalities.data ?? [];
+      } else {
+        const legacyHelpersRes = await client
+          .from('profiles')
+          .select(
+            'id, slug, display_name, country, languages, city, area, tagline, bio, hourly_rate_krw, accent_color, availability_summary, avatar_url',
+          )
+          .eq('role', 'helper')
+          .eq('is_active', true)
+          .order('display_name', { ascending: true });
+        if (legacyHelpersRes.error) {
+          throw new Error(`Failed to load assistants: ${legacyHelpersRes.error.message}`);
+        }
+        helperRows = legacyHelpersRes.data ?? [];
       }
-      helperRows = legacyHelpersRes.data ?? [];
     } else {
       throw new Error(`Failed to load assistants: ${helpersWithAreaRes.error.message}`);
     }
@@ -634,11 +665,15 @@ export async function fetchCatalog(): Promise<{
       ? row.operating_radius_km
       : 10;
 
+    const resolvedNationalities = normalizeNationalityList(row.nationalities, row.country);
+    const countryLabel = resolvedNationalities.join(', ') || row.country || 'South Korea';
+
     return {
       id: row.id,
       slug,
       name: row.display_name,
-      country: row.country ?? 'Korea',
+      country: countryLabel,
+      nationalities: resolvedNationalities.length > 0 ? resolvedNationalities : [countryLabel],
       languages: row.languages,
       city: row.city,
       area: areaText,

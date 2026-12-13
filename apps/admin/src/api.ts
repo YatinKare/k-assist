@@ -232,6 +232,7 @@ async function syncAssistantMinHourlyRate(
 async function applyApprovedChangeRequest(
   supabase: SupabaseAdminClient,
   req: AssistantChangeRequestRow,
+  adminServiceRates?: Map<string, number>,
 ): Promise<void> {
   const proposed =
     req.proposed_data && typeof req.proposed_data === 'object' ? req.proposed_data : {};
@@ -246,6 +247,13 @@ async function applyApprovedChangeRequest(
           throw new HttpError(400, `Invalid proposed ${field}.`);
         }
         profilePatch[field] = typeof val === 'string' ? val.trim() : null;
+      }
+    }
+    if ('nationalities' in proposed) {
+      const nats = parseStringArray(proposed.nationalities, 'nationalities');
+      profilePatch.nationalities = nats;
+      if (!('country' in proposed)) {
+        profilePatch.country = nats.join(', ');
       }
     }
     if ('languages' in proposed) {
@@ -385,6 +393,18 @@ async function applyApprovedChangeRequest(
       throw new HttpError(400, 'Proposed services change must include a services array.');
     }
 
+    const [existingRows, catalogServices] = await Promise.all([
+      supabase.select<HelperServiceRow>(
+        'helper_services',
+        `select=id,service_id,price_krw,is_active&helper_id=eq.${encodeURIComponent(req.profile_id)}`,
+      ),
+      supabase.select<ServiceRow>('services', 'select=id,default_hourly_rate_krw'),
+    ]);
+    const existingPriceByServiceId = new Map(existingRows.map((row) => [row.service_id, row.price_krw]));
+    const defaultPriceByServiceId = new Map(
+      catalogServices.map((svc) => [svc.id, svc.default_hourly_rate_krw]),
+    );
+
     const upsertRows: Array<Record<string, unknown>> = [];
     const proposedServiceIds = new Set<string>();
 
@@ -394,7 +414,17 @@ async function applyApprovedChangeRequest(
       }
       const rec = entry as Record<string, unknown>;
       const serviceId = assertUuid(String(rec.service_id ?? ''), 'service_id');
-      const priceKrw = parseRequiredInt(rec.price_krw, 'price_krw', 0, MAX_PG_INT);
+      const adminOverride = adminServiceRates?.get(serviceId);
+      const fallbackRate =
+        existingPriceByServiceId.get(serviceId) ??
+        defaultPriceByServiceId.get(serviceId) ??
+        20000;
+      const priceKrw =
+        adminOverride !== undefined
+          ? adminOverride
+          : rec.price_krw !== undefined && rec.price_krw !== null && rec.price_krw !== ''
+            ? parseRequiredInt(rec.price_krw, 'price_krw', 0, MAX_PG_INT)
+            : fallbackRate;
       const meetingModes = parseMeetingModes(rec.meeting_modes, 'meeting_modes');
       const isActive = rec.is_active === undefined ? true : Boolean(rec.is_active);
       const row: Record<string, unknown> = {
@@ -420,10 +450,6 @@ async function applyApprovedChangeRequest(
     }
 
     // Deactivate any previously active services removed from the assistant's proposed list
-    const existingRows = await supabase.select<HelperServiceRow>(
-      'helper_services',
-      `select=id,service_id,is_active&helper_id=eq.${encodeURIComponent(req.profile_id)}`,
-    );
     for (const row of existingRows) {
       if (row.is_active && !proposedServiceIds.has(row.service_id)) {
         await supabase.update<HelperServiceRow>(
@@ -435,6 +461,121 @@ async function applyApprovedChangeRequest(
     }
 
     await syncAssistantMinHourlyRate(supabase, req.profile_id);
+    return;
+  }
+
+  if (req.change_type === 'availability') {
+    const rawWeekly = (proposed as Record<string, unknown>).weekly_availability;
+    const rawExclusions = (proposed as Record<string, unknown>).date_exclusions;
+
+    if (rawWeekly !== undefined) {
+      if (!Array.isArray(rawWeekly)) {
+        throw new HttpError(400, 'weekly_availability must be an array.');
+      }
+      const nextWindows: Array<{ day_of_week: number; start_minute: number; end_minute: number }> = [];
+      const nextKeys = new Set<string>();
+      for (const entry of rawWeekly) {
+        if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+          throw new HttpError(400, 'Each availability window must be an object.');
+        }
+        const rec = entry as Record<string, unknown>;
+        const day = parseRequiredInt(rec.day_of_week, 'day_of_week', 0, 6);
+        const start = parseRequiredInt(rec.start_minute, 'start_minute', 0, 1410);
+        const end = parseRequiredInt(rec.end_minute, 'end_minute', 30, 1440);
+        if (start % 30 !== 0 || end % 30 !== 0 || end <= start) {
+          throw new HttpError(400, 'Availability windows must use 30-minute increments with end > start.');
+        }
+        const key = `${day}:${start}:${end}`;
+        if (!nextKeys.has(key)) {
+          nextKeys.add(key);
+          nextWindows.push({ day_of_week: day, start_minute: start, end_minute: end });
+        }
+      }
+
+      const existingWeekly = await supabase.select<{
+        id: string;
+        day_of_week: number;
+        start_minute: number;
+        end_minute: number;
+        is_active: boolean;
+      }>(
+        'assistant_weekly_availability',
+        `select=id,day_of_week,start_minute,end_minute,is_active&helper_id=eq.${encodeURIComponent(req.profile_id)}`,
+      );
+
+      for (const row of existingWeekly) {
+        const key = `${row.day_of_week}:${row.start_minute}:${row.end_minute}`;
+        if (row.is_active && !nextKeys.has(key)) {
+          await supabase.update(
+            'assistant_weekly_availability',
+            `id=eq.${encodeURIComponent(row.id)}`,
+            { is_active: false },
+          );
+        }
+      }
+
+      if (nextWindows.length > 0) {
+        await supabase.insert(
+          'assistant_weekly_availability',
+          nextWindows.map((w) => ({
+            helper_id: req.profile_id,
+            day_of_week: w.day_of_week,
+            start_minute: w.start_minute,
+            end_minute: w.end_minute,
+            is_active: true,
+          })),
+          { upsert: true, onConflict: 'helper_id,day_of_week,start_minute,end_minute' },
+        );
+      }
+    }
+
+    if (rawExclusions !== undefined) {
+      if (!Array.isArray(rawExclusions)) {
+        throw new HttpError(400, 'date_exclusions must be an array.');
+      }
+      const nextExclusions: Array<{ excluded_date: string; reason: string | null }> = [];
+      const nextDateSet = new Set<string>();
+      for (const entry of rawExclusions) {
+        let dateStr = '';
+        let reason: string | null = null;
+        if (typeof entry === 'string') {
+          dateStr = entry.trim();
+        } else if (entry && typeof entry === 'object' && !Array.isArray(entry)) {
+          const rec = entry as Record<string, unknown>;
+          dateStr = String(rec.excluded_date ?? rec.date ?? '').trim();
+          reason = typeof rec.reason === 'string' ? rec.reason.trim() || null : null;
+        }
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
+          throw new HttpError(400, `Invalid excluded date "${dateStr}".`);
+        }
+        if (!nextDateSet.has(dateStr)) {
+          nextDateSet.add(dateStr);
+          nextExclusions.push({ excluded_date: dateStr, reason });
+        }
+      }
+
+      const existingExcl = await supabase.select<{ id: string; excluded_date: string }>(
+        'assistant_date_exclusions',
+        `select=id,excluded_date&helper_id=eq.${encodeURIComponent(req.profile_id)}`,
+      );
+      for (const row of existingExcl) {
+        if (!nextDateSet.has(row.excluded_date)) {
+          await supabase.delete('assistant_date_exclusions', `id=eq.${encodeURIComponent(row.id)}`);
+        }
+      }
+
+      if (nextExclusions.length > 0) {
+        await supabase.insert(
+          'assistant_date_exclusions',
+          nextExclusions.map((e) => ({
+            helper_id: req.profile_id,
+            excluded_date: e.excluded_date,
+            reason: e.reason,
+          })),
+          { upsert: true, onConflict: 'helper_id,excluded_date' },
+        );
+      }
+    }
   }
 }
 
@@ -685,19 +826,25 @@ export async function handleApiRequest(
         filters.push(`status=eq.${encodeURIComponent(statusParam)}`);
       }
 
-      const [requests, profiles, privateDetails, services] = await Promise.all([
+      const [requests, profiles, privateDetails, services, helperServices] = await Promise.all([
         supabase.select<AssistantChangeRequestRow>('assistant_change_requests', filters.join('&')),
         supabase.select<ProfileRow>(
           'profiles',
           'select=id,display_name,tagline,bio,languages,country,city,area,public_area_label,operating_radius_km,assistant_status,is_active',
         ),
         supabase.select<AssistantPrivateDetailsRow>('assistant_private_details', 'select=*'),
-        supabase.select<ServiceRow>('services', 'select=id,slug,name,default_hourly_rate_krw'),
+        supabase.select<ServiceRow>('services', 'select=id,slug,name,default_hourly_rate_krw,min_hourly_rate_krw,max_hourly_rate_krw'),
+        supabase.select<HelperServiceRow>('helper_services', 'select=helper_id,service_id,price_krw,is_active'),
       ]);
 
       const profileMap = new Map(profiles.map((p) => [p.id, p]));
       const privateMap = new Map(privateDetails.map((d) => [d.profile_id, d]));
       const serviceNames = Object.fromEntries(services.map((s) => [s.id, s.name]));
+      const serviceDefaults = Object.fromEntries(services.map((s) => [s.id, s.default_hourly_rate_krw]));
+      const helperServiceRates: Record<string, number> = {};
+      for (const hs of helperServices) {
+        helperServiceRates[`${hs.helper_id}:${hs.service_id}`] = hs.price_krw;
+      }
 
       const enriched = requests.map((req) => ({
         ...req,
@@ -705,7 +852,12 @@ export async function handleApiRequest(
         private_details: privateMap.get(req.profile_id) ?? null,
       }));
 
-      return jsonResponse({ change_requests: enriched, service_names: serviceNames });
+      return jsonResponse({
+        change_requests: enriched,
+        service_names: serviceNames,
+        service_defaults: serviceDefaults,
+        helper_service_rates: helperServiceRates,
+      });
     }
 
     const changeReviewMatch = pathname.match(/^\/api\/change-requests\/([^/]+)\/review$/);
@@ -735,8 +887,21 @@ export async function handleApiRequest(
         throw new HttpError(409, 'Change request has already been approved and applied.');
       }
 
+      let adminServiceRates: Map<string, number> | undefined;
+      if (action === 'approved' && body.service_rates !== undefined) {
+        if (!body.service_rates || typeof body.service_rates !== 'object' || Array.isArray(body.service_rates)) {
+          throw new HttpError(400, 'service_rates must be an object mapping service_id to KRW integer.');
+        }
+        adminServiceRates = new Map<string, number>();
+        for (const [svcId, rawRate] of Object.entries(body.service_rates as Record<string, unknown>)) {
+          if (rawRate === null || rawRate === undefined || rawRate === '') continue;
+          assertUuid(svcId, 'service_id');
+          adminServiceRates.set(svcId, parseRequiredInt(rawRate, `rate for ${svcId}`, 0, MAX_PG_INT));
+        }
+      }
+
       if (action === 'approved') {
-        await applyApprovedChangeRequest(supabase, existing);
+        await applyApprovedChangeRequest(supabase, existing, adminServiceRates);
       }
 
       const updated = await supabase.update<AssistantChangeRequestRow>(

@@ -36,6 +36,8 @@ const SHARED_STYLES = `
   html, body {
     margin: 0;
     padding: 0;
+    max-width: 100%;
+    overflow-x: hidden;
     background: var(--bg);
     color: var(--text);
     font-family: 'Manrope', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
@@ -138,6 +140,16 @@ const SHARED_STYLES = `
     border-radius: 8px;
     font-size: 13px;
     font-weight: 500;
+  }
+  .warn-box {
+    background: #fffbeb;
+    border: 1px solid #fde68a;
+    color: #92400e;
+    padding: 10px 12px;
+    border-radius: 8px;
+    font-size: 13px;
+    font-weight: 500;
+    margin-bottom: 14px;
   }
 `;
 
@@ -362,7 +374,7 @@ export function renderDashboardHtml(username: string): string {
       color: #fff;
     }
     .btn-topbar:hover:not(:disabled) { background: rgba(255,255,255,0.22); }
-    .container { max-width: 1320px; margin: 0 auto; padding: 20px 24px 48px; }
+    .container { width: 100%; max-width: 1320px; margin: 0 auto; padding: 20px 24px 48px; }
     .kpi-grid {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(185px, 1fr));
@@ -443,6 +455,23 @@ export function renderDashboardHtml(username: string): string {
       padding: 18px;
       margin-bottom: 14px;
       box-shadow: var(--shadow);
+      min-width: 0;
+      max-width: 100%;
+    }
+    .applicant-head {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-width: 0;
+    }
+    .applicant-avatar {
+      width: 48px;
+      height: 48px;
+      border-radius: 50%;
+      object-fit: cover;
+      border: 1px solid var(--border);
+      background: var(--surface-muted);
+      flex-shrink: 0;
     }
     .card-header {
       display: flex;
@@ -452,8 +481,8 @@ export function renderDashboardHtml(username: string): string {
       flex-wrap: wrap;
       margin-bottom: 12px;
     }
-    .card-title { font-size: 16px; font-weight: 800; color: var(--navy); margin: 0; }
-    .card-meta { font-size: 12px; color: var(--text-muted); margin-top: 2px; }
+    .card-title { font-size: 16px; font-weight: 800; color: var(--navy); margin: 0; overflow-wrap: anywhere; }
+    .card-meta { font-size: 12px; color: var(--text-muted); margin-top: 2px; overflow-wrap: anywhere; }
     .detail-grid {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
@@ -465,6 +494,8 @@ export function renderDashboardHtml(username: string): string {
       border: 1px solid var(--border);
       border-radius: 10px;
       padding: 12px;
+      min-width: 0;
+      max-width: 100%;
     }
     .detail-box h4 {
       margin: 0 0 8px;
@@ -474,14 +505,23 @@ export function renderDashboardHtml(username: string): string {
       letter-spacing: 0.05em;
       color: var(--navy);
     }
-    .kv { margin: 4px 0; font-size: 13px; }
+    .kv { margin: 4px 0; font-size: 13px; overflow-wrap: anywhere; }
     .kv strong { color: var(--navy); }
     .table-wrap {
+      width: 100%;
+      max-width: 100%;
       overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: var(--radius);
       box-shadow: var(--shadow);
+    }
+    .inline-table-wrap {
+      width: 100%;
+      max-width: 100%;
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
     }
     table {
       width: 100%;
@@ -506,9 +546,11 @@ export function renderDashboardHtml(username: string): string {
     tr:last-child td { border-bottom: none; }
     .diff-table {
       width: 100%;
+      max-width: 100%;
       border: 1px solid var(--border);
       border-radius: 10px;
-      overflow: hidden;
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
       margin: 10px 0 14px;
     }
     .diff-old { background: #fff1f2; color: #9f1239; }
@@ -563,8 +605,58 @@ export function renderDashboardHtml(username: string): string {
     }
     .form-full { grid-column: 1 / -1; }
     @media (max-width: 720px) {
+      .topbar { padding: 12px 14px; gap: 10px; }
+      .topbar-sub { display: none; }
       .container { padding: 14px 12px 36px; }
+      .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+      .kpi-card { padding: 10px 12px; }
+      .kpi-val { font-size: 20px; }
+      .tabs { flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; padding-bottom: 8px; }
+      .tab-btn { flex-shrink: 0; white-space: nowrap; padding: 8px 11px; }
+      .panel-card { padding: 14px; }
+      .detail-grid { grid-template-columns: 1fr; }
       .form-grid { grid-template-columns: 1fr; }
+      .actions-row .btn { flex: 1 1 130px; min-height: 38px; }
+      .filter-row .select { width: 100% !important; }
+      .responsive-table thead { display: none; }
+      .responsive-table,
+      .responsive-table tbody,
+      .responsive-table tr,
+      .responsive-table td {
+        display: block;
+        width: 100%;
+      }
+      .responsive-table tr {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        padding: 10px 12px;
+        margin-bottom: 10px;
+      }
+      .responsive-table tr:last-child { margin-bottom: 0; }
+      .responsive-table td {
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+        padding: 6px 0;
+        border-bottom: 1px solid #f1f5f9;
+        white-space: normal !important;
+        overflow-wrap: anywhere;
+      }
+      .responsive-table td:last-child { border-bottom: none; padding-bottom: 0; }
+      .responsive-table td[data-label]::before {
+        content: attr(data-label);
+        font-size: 10px;
+        font-weight: 800;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        color: var(--text-muted);
+      }
+      .responsive-table .inline-input {
+        width: 100%;
+        max-width: 180px;
+        padding: 8px 10px;
+      }
     }
   </style>
 </head>
@@ -676,7 +768,8 @@ export function renderDashboardHtml(username: string): string {
         profile: 'Public Profile',
         area: 'Operating Area',
         payout: 'Payout Account',
-        services: 'Services'
+        services: 'Services',
+        availability: 'Weekly Availability & Exclusions'
       };
       const FIELD_LABELS = {
         display_name: 'Display name',
@@ -684,6 +777,7 @@ export function renderDashboardHtml(username: string): string {
         bio: 'Bio',
         languages: 'Languages',
         country: 'Country',
+        nationalities: 'Nationalities',
         city: 'City',
         area: 'Area',
         avatar_url: 'Avatar URL',
@@ -697,7 +791,9 @@ export function renderDashboardHtml(username: string): string {
         payout_bank_name: 'Bank name',
         payout_account_holder: 'Account holder',
         payout_account_number: 'Account number',
-        services: 'Services'
+        services: 'Services',
+        weekly_availability: 'Weekly schedule (KST)',
+        date_exclusions: 'Excluded dates'
       };
 
       const state = {
@@ -709,6 +805,8 @@ export function renderDashboardHtml(username: string): string {
         applications: [],
         changeRequests: [],
         serviceNames: {},
+        serviceDefaults: {},
+        helperServiceRates: {},
         assistants: [],
         services: [],
         bookings: [],
@@ -820,8 +918,10 @@ export function renderDashboardHtml(username: string): string {
         return data;
       }
 
-      async function loadAllData() {
-        clearToast();
+      async function loadAllData(options) {
+        if (!options || !options.preserveToast) {
+          clearToast();
+        }
         try {
           const [appsRes, changesRes, assistantsRes, servicesRes, bookingsRes, settingsRes] = await Promise.all([
             apiFetch('/api/applications'),
@@ -834,6 +934,8 @@ export function renderDashboardHtml(username: string): string {
           state.applications = appsRes.applications || [];
           state.changeRequests = changesRes.change_requests || [];
           state.serviceNames = changesRes.service_names || {};
+          state.serviceDefaults = changesRes.service_defaults || {};
+          state.helperServiceRates = changesRes.helper_service_rates || {};
           state.assistants = assistantsRes.assistants || [];
           state.services = servicesRes.services || [];
           state.bookings = bookingsRes.bookings || [];
@@ -882,7 +984,24 @@ export function renderDashboardHtml(username: string): string {
           return value.map(function (item) {
             const name = state.serviceNames[item.service_id] || item.service_id;
             const modes = Array.isArray(item.meeting_modes) ? fmtModes(item.meeting_modes) : '';
-            return name + ' · ' + krw(Number(item.price_krw)) + '/hr' + (modes ? ' (' + modes + ')' : '');
+            const priceLabel = typeof item.price_krw === 'number' && Number.isFinite(item.price_krw)
+              ? ' · ' + krw(item.price_krw) + '/hr'
+              : ' · Rate set by admin';
+            return name + priceLabel + (modes ? ' (' + modes + ')' : '');
+          }).join('\\n');
+        }
+        if (key === 'weekly_availability' && Array.isArray(value)) {
+          if (!value.length) return 'No open windows';
+          return value.map(function (w) {
+            return (DAYS[w.day_of_week] || '?') + ' ' + fmtMinute(w.start_minute) + '–' + fmtMinute(w.end_minute) + ' KST';
+          }).join('\\n');
+        }
+        if (key === 'date_exclusions' && Array.isArray(value)) {
+          if (!value.length) return 'None';
+          return value.map(function (e) {
+            if (typeof e === 'string') return e;
+            const d = e.excluded_date || e.date || '';
+            return e.reason ? (d + ' (' + e.reason + ')') : d;
           }).join('\\n');
         }
         if (Array.isArray(value)) return value.join(', ');
@@ -910,14 +1029,22 @@ export function renderDashboardHtml(username: string): string {
         filtered.forEach(function (app) {
           const services = app.selected_services_resolved || [];
           const avail = Array.isArray(app.weekly_availability) ? app.weekly_availability : [];
+          const natLabel = Array.isArray(app.nationalities) && app.nationalities.length
+            ? app.nationalities.join(', ')
+            : (app.nationality || '—');
+          const hasPhoto = typeof app.avatar_url === 'string' && /^https?:\/\//i.test(app.avatar_url);
           html += '<article class="panel-card" data-app-id="' + esc(app.id) + '">';
-          html += '<div class="card-header"><div>';
+          html += '<div class="card-header"><div class="applicant-head">';
+          if (hasPhoto) {
+            html += '<img class="applicant-avatar" src="' + esc(app.avatar_url) + '" alt="Applicant headshot" />';
+          }
+          html += '<div style="min-width:0;">';
           html += '<h3 class="card-title">' + esc(app.full_name || app.profile_display_name || 'Unnamed Applicant') + ' ' + badge(app.status) + '</h3>';
-          html += '<div class="card-meta">Profile status: ' + esc(app.profile_assistant_status || 'none') + ' · Nationality: ' + esc(app.nationality || '—') + ' · Submitted: ' + esc(fmtDate(app.submitted_at || app.updated_at)) + '</div>';
-          html += '</div><div class="card-meta num">ID: ' + esc(app.id.slice(0, 8)) + '</div></div>';
+          html += '<div class="card-meta">Profile status: ' + esc(app.profile_assistant_status || 'none') + ' · Nationalities: ' + esc(natLabel) + ' · Submitted: ' + esc(fmtDate(app.submitted_at || app.updated_at)) + '</div>';
+          html += '</div></div><div class="card-meta num">ID: ' + esc(app.id.slice(0, 8)) + '</div></div>';
 
           if (app.bio) {
-            html += '<p style="margin:0 0 10px;">' + esc(app.bio) + '</p>';
+            html += '<p style="margin:0 0 10px; overflow-wrap:anywhere;">' + esc(app.bio) + '</p>';
           }
 
           html += '<div class="detail-grid">';
@@ -947,18 +1074,18 @@ export function renderDashboardHtml(username: string): string {
 
           html += '<div class="detail-box" style="margin-bottom:12px;"><h4>Requested Services &amp; Assigned Hourly Rates (KRW)</h4>';
           if (services.length) {
-            html += '<table><thead><tr><th>Service</th><th>Modes</th><th>Default Range</th><th>Qualifications / Notes</th><th>Assigned Rate (KRW/hr)</th></tr></thead><tbody>';
+            html += '<div class="inline-table-wrap"><table class="responsive-table"><thead><tr><th>Service</th><th>Modes</th><th>Default Range</th><th>Qualifications / Notes</th><th>Assigned Rate (KRW/hr)</th></tr></thead><tbody>';
             services.forEach(function (svc) {
               const rateVal = svc.assigned_hourly_rate_krw != null ? svc.assigned_hourly_rate_krw : svc.default_hourly_rate_krw;
               html += '<tr>';
-              html += '<td><strong>' + esc(svc.service_name) + '</strong></td>';
-              html += '<td>' + esc(fmtModes(svc.meeting_modes)) + '</td>';
-              html += '<td class="num">' + esc(krw(svc.default_hourly_rate_krw)) + ' <span class="muted">(' + esc(krw(svc.min_hourly_rate_krw)) + '–' + esc(krw(svc.max_hourly_rate_krw)) + ')</span></td>';
-              html += '<td>' + esc([svc.qualifications, svc.notes].filter(Boolean).join(' · ') || '—') + '</td>';
-              html += '<td><input class="inline-input num app-rate-input" type="number" min="0" step="500" data-service-id="' + esc(svc.service_id) + '" value="' + esc(rateVal) + '" /></td>';
+              html += '<td data-label="Service"><strong>' + esc(svc.service_name) + '</strong></td>';
+              html += '<td data-label="Modes">' + esc(fmtModes(svc.meeting_modes)) + '</td>';
+              html += '<td data-label="Default Range" class="num">' + esc(krw(svc.default_hourly_rate_krw)) + ' <span class="muted">(' + esc(krw(svc.min_hourly_rate_krw)) + '–' + esc(krw(svc.max_hourly_rate_krw)) + ')</span></td>';
+              html += '<td data-label="Qualifications / Notes">' + esc([svc.qualifications, svc.notes].filter(Boolean).join(' · ') || '—') + '</td>';
+              html += '<td data-label="Assigned Rate (KRW/hr)"><input class="inline-input num app-rate-input" type="number" min="0" step="500" data-service-id="' + esc(svc.service_id) + '" value="' + esc(rateVal) + '" /></td>';
               html += '</tr>';
             });
-            html += '</tbody></table>';
+            html += '</tbody></table></div>';
           } else {
             html += '<div class="muted">No services selected.</div>';
           }
@@ -1006,15 +1133,32 @@ export function renderDashboardHtml(username: string): string {
 
           html += '<div class="kv" style="margin-bottom:10px;"><strong>Assistant explanation:</strong> ' + esc(req.explanation) + '</div>';
 
-          html += '<div class="diff-table"><table><thead><tr><th style="width:22%;">Field</th><th style="width:39%;">Current (Old)</th><th style="width:39%;">Proposed (New)</th></tr></thead><tbody>';
+          html += '<div class="diff-table"><table class="responsive-table"><thead><tr><th style="width:22%;">Field</th><th style="width:39%;">Current (Old)</th><th style="width:39%;">Proposed (New)</th></tr></thead><tbody>';
           keys.forEach(function (key) {
             html += '<tr>';
-            html += '<td><strong>' + esc(FIELD_LABELS[key] || key) + '</strong></td>';
-            html += '<td class="diff-old" style="white-space:pre-line;">' + esc(formatDiffValue(key, prev[key])) + '</td>';
-            html += '<td class="diff-new" style="white-space:pre-line;">' + esc(formatDiffValue(key, prop[key])) + '</td>';
+            html += '<td data-label="Field"><strong>' + esc(FIELD_LABELS[key] || key) + '</strong></td>';
+            html += '<td data-label="Current (Old)" class="diff-old" style="white-space:pre-line;">' + esc(formatDiffValue(key, prev[key])) + '</td>';
+            html += '<td data-label="Proposed (New)" class="diff-new" style="white-space:pre-line;">' + esc(formatDiffValue(key, prop[key])) + '</td>';
             html += '</tr>';
           });
           html += '</tbody></table></div>';
+
+          if (req.status !== 'approved' && req.change_type === 'services' && Array.isArray(prop.services) && prop.services.length) {
+            html += '<div class="detail-box" style="margin-bottom:12px;"><h4>Admin-Assigned Hourly Rates (KRW/hr)</h4>';
+            html += '<div class="inline-table-wrap"><table class="responsive-table"><thead><tr><th>Service</th><th>Modes</th><th>Assigned Rate (KRW/hr)</th></tr></thead><tbody>';
+            prop.services.forEach(function (svc) {
+              const sid = svc.service_id;
+              const name = state.serviceNames[sid] || sid;
+              const existingRate = state.helperServiceRates[req.profile_id + ':' + sid];
+              const fallbackRate = typeof svc.price_krw === 'number' ? svc.price_krw : (existingRate != null ? existingRate : (state.serviceDefaults[sid] || 20000));
+              html += '<tr>';
+              html += '<td data-label="Service"><strong>' + esc(name) + '</strong></td>';
+              html += '<td data-label="Modes">' + esc(fmtModes(svc.meeting_modes)) + '</td>';
+              html += '<td data-label="Assigned Rate (KRW/hr)"><input class="inline-input num cr-rate-input" type="number" min="0" step="500" data-service-id="' + esc(sid) + '" value="' + esc(fallbackRate) + '" /></td>';
+              html += '</tr>';
+            });
+            html += '</tbody></table></div></div>';
+          }
 
           if (req.status !== 'approved') {
             html += '<div><label class="label">Reviewer Note</label>';
@@ -1077,17 +1221,17 @@ export function renderDashboardHtml(username: string): string {
           html += '</div></div>';
 
           if (offerings.length) {
-            html += '<table><thead><tr><th>Service</th><th>Modes</th><th>Status</th><th>Hourly Rate (KRW)</th><th>Action</th></tr></thead><tbody>';
+            html += '<div class="inline-table-wrap"><table class="responsive-table"><thead><tr><th>Service</th><th>Modes</th><th>Status</th><th>Hourly Rate (KRW)</th><th>Action</th></tr></thead><tbody>';
             offerings.forEach(function (off) {
               html += '<tr>';
-              html += '<td><strong>' + esc(off.service_name) + '</strong></td>';
-              html += '<td>' + esc(fmtModes(off.meeting_modes)) + '</td>';
-              html += '<td>' + badge(off.is_active ? 'active' : 'inactive') + '</td>';
-              html += '<td><input class="inline-input num" type="number" min="0" step="500" id="rate-' + esc(asst.id) + '-' + esc(off.service_id) + '" value="' + esc(off.price_krw) + '" /></td>';
-              html += '<td><button class="btn btn-primary btn-sm" data-save-rate="1" data-asst-id="' + esc(asst.id) + '" data-service-id="' + esc(off.service_id) + '" type="button">Save Rate</button></td>';
+              html += '<td data-label="Service"><strong>' + esc(off.service_name) + '</strong></td>';
+              html += '<td data-label="Modes">' + esc(fmtModes(off.meeting_modes)) + '</td>';
+              html += '<td data-label="Status">' + badge(off.is_active ? 'active' : 'inactive') + '</td>';
+              html += '<td data-label="Hourly Rate (KRW)"><input class="inline-input num" type="number" min="0" step="500" id="rate-' + esc(asst.id) + '-' + esc(off.service_id) + '" value="' + esc(off.price_krw) + '" /></td>';
+              html += '<td data-label="Action"><button class="btn btn-primary btn-sm" data-save-rate="1" data-asst-id="' + esc(asst.id) + '" data-service-id="' + esc(off.service_id) + '" type="button">Save Rate</button></td>';
               html += '</tr>';
             });
-            html += '</tbody></table>';
+            html += '</tbody></table></div>';
           } else {
             html += '<div class="muted">No service offerings assigned yet.</div>';
           }
@@ -1187,16 +1331,24 @@ export function renderDashboardHtml(username: string): string {
         const s = state.settings;
         if (!s) return '<div class="empty-state">Platform settings could not be loaded.</div>';
         const pct = (Number(s.commission_rate_bps || 0) / 100).toFixed(2);
+        const bankConfigured = Boolean(
+          String(s.bank_name || '').trim() &&
+          String(s.bank_account_holder || '').trim() &&
+          String(s.bank_account_number || '').trim()
+        );
         return (
           '<form class="panel-card" id="settings-form" style="max-width:680px;">' +
           '<h3 class="card-title" style="margin-bottom:4px;">Manual Bank Transfer &amp; Commission Settings</h3>' +
-          '<p class="card-meta" style="margin-bottom:16px;">Shown to clients on booking transfer instructions. Last updated: ' + esc(fmtDate(s.updated_at)) + '</p>' +
+          '<p class="card-meta" style="margin-bottom:14px;">Shown to clients on booking transfer instructions. Last updated: ' + esc(fmtDate(s.updated_at)) + '</p>' +
+          (!bankConfigured
+            ? '<div class="warn-box">Bank transfer details are not yet configured. Clients can still submit bookings and will see an unavailable notice instead of placeholder account details until real bank details are saved here.</div>'
+            : '') +
           '<div class="form-grid">' +
-          '<div><label class="label" for="set-bank">Bank Name</label><input class="input" id="set-bank" value="' + esc(s.bank_name) + '" required /></div>' +
-          '<div><label class="label" for="set-holder">Account Holder</label><input class="input" id="set-holder" value="' + esc(s.bank_account_holder) + '" required /></div>' +
-          '<div><label class="label" for="set-account">Account Number</label><input class="input num" id="set-account" value="' + esc(s.bank_account_number) + '" required /></div>' +
+          '<div><label class="label" for="set-bank">Bank Name</label><input class="input" id="set-bank" placeholder="e.g. Shinhan Bank" value="' + esc(s.bank_name || '') + '" required /></div>' +
+          '<div><label class="label" for="set-holder">Account Holder</label><input class="input" id="set-holder" placeholder="Official K-Assist account holder" value="' + esc(s.bank_account_holder || '') + '" required /></div>' +
+          '<div><label class="label" for="set-account">Account Number</label><input class="input num" id="set-account" placeholder="Enter real bank account number" value="' + esc(s.bank_account_number || '') + '" required /></div>' +
           '<div><label class="label" for="set-bps">Platform Commission (bps, 1500 = 15%)</label><input class="input num" id="set-bps" type="number" min="0" max="10000" step="50" value="' + esc(s.commission_rate_bps) + '" required /><div class="card-meta" id="bps-preview">' + esc(pct) + '% commission / ' + esc((100 - Number(pct)).toFixed(2)) + '% assistant payout</div></div>' +
-          '<div class="form-full"><label class="label" for="set-note">Client Transfer Note</label><textarea class="textarea" id="set-note" required>' + esc(s.bank_transfer_note) + '</textarea></div>' +
+          '<div class="form-full"><label class="label" for="set-note">Client Transfer Note</label><textarea class="textarea" id="set-note" placeholder="Include your booking reference code as the transfer memo." required>' + esc(s.bank_transfer_note || '') + '</textarea></div>' +
           '</div>' +
           '<div class="actions-row" style="margin-top:16px;"><button class="btn btn-primary" type="submit">Save Bank Settings</button></div>' +
           '</form>'
@@ -1252,8 +1404,9 @@ export function renderDashboardHtml(username: string): string {
           btn.addEventListener('click', async function () {
             const appId = btn.getAttribute('data-app-id');
             const action = btn.getAttribute('data-app-action');
-            const card = btn.closest('[data-app-id]');
-            const note = card ? card.querySelector('.app-note-input').value.trim() : '';
+            const card = btn.closest('article.panel-card');
+            const noteInput = card ? card.querySelector('.app-note-input') : null;
+            const note = noteInput ? noteInput.value.trim() : '';
             if (action === 'changes_requested' && !note) {
               showToast('Enter a reviewer note before requesting changes.', true);
               return;
@@ -1271,7 +1424,7 @@ export function renderDashboardHtml(username: string): string {
             try {
               await apiFetch('/api/applications/' + encodeURIComponent(appId) + '/review', { method: 'POST', body: payload });
               showToast('Application updated to ' + action.replace(/_/g, ' ') + '.', false);
-              await loadAllData();
+              await loadAllData({ preserveToast: true });
             } catch (err) {
               showToast(err.message, true);
               btn.disabled = false;
@@ -1290,20 +1443,33 @@ export function renderDashboardHtml(username: string): string {
           btn.addEventListener('click', async function () {
             const reqId = btn.getAttribute('data-change-id');
             const action = btn.getAttribute('data-change-action');
-            const card = btn.closest('[data-change-id]');
-            const note = card ? card.querySelector('.change-note-input').value.trim() : '';
+            const card = btn.closest('article.panel-card');
+            const noteInput = card ? card.querySelector('.change-note-input') : null;
+            const note = noteInput ? noteInput.value.trim() : '';
             if (action === 'changes_requested' && !note) {
               showToast('Enter a reviewer note before requesting changes.', true);
               return;
+            }
+            const payload = { action: action, reviewer_note: note };
+            if (action === 'approved' && card) {
+              const rateInputs = card.querySelectorAll('.cr-rate-input');
+              if (rateInputs.length) {
+                const rates = {};
+                rateInputs.forEach(function (inp) {
+                  const sid = inp.getAttribute('data-service-id');
+                  if (sid && inp.value !== '') rates[sid] = Number(inp.value);
+                });
+                payload.service_rates = rates;
+              }
             }
             btn.disabled = true;
             try {
               await apiFetch('/api/change-requests/' + encodeURIComponent(reqId) + '/review', {
                 method: 'POST',
-                body: { action: action, reviewer_note: note }
+                body: payload
               });
               showToast('Change request marked ' + action.replace(/_/g, ' ') + '.', false);
-              await loadAllData();
+              await loadAllData({ preserveToast: true });
             } catch (err) {
               showToast(err.message, true);
               btn.disabled = false;
@@ -1329,7 +1495,7 @@ export function renderDashboardHtml(username: string): string {
                 body: { action: action }
               });
               showToast('Assistant ' + (action === 'activate' ? 'activated' : 'suspended') + '.', false);
-              await loadAllData();
+              await loadAllData({ preserveToast: true });
             } catch (err) {
               showToast(err.message, true);
               btn.disabled = false;
@@ -1354,7 +1520,7 @@ export function renderDashboardHtml(username: string): string {
                 body: { price_krw: rate }
               });
               showToast('Service hourly rate updated.', false);
-              await loadAllData();
+              await loadAllData({ preserveToast: true });
             } catch (err) {
               showToast(err.message, true);
               btn.disabled = false;
@@ -1386,7 +1552,7 @@ export function renderDashboardHtml(username: string): string {
                 body: { is_active: nextActive }
               });
               showToast('Service ' + (nextActive ? 'activated' : 'deactivated') + '.', false);
-              await loadAllData();
+              await loadAllData({ preserveToast: true });
             } catch (err) {
               showToast(err.message, true);
               btn.disabled = false;
@@ -1414,7 +1580,7 @@ export function renderDashboardHtml(username: string): string {
             try {
               await apiFetch('/api/bookings/' + encodeURIComponent(id) + '/' + action, { method: 'POST', body: {} });
               showToast('Booking updated (' + action.replace(/-/g, ' ') + ').', false);
-              await loadAllData();
+              await loadAllData({ preserveToast: true });
             } catch (err) {
               showToast(err.message, true);
               btn.disabled = false;
@@ -1447,7 +1613,7 @@ export function renderDashboardHtml(username: string): string {
                 }
               });
               showToast('Bank transfer and commission settings saved.', false);
-              await loadAllData();
+              await loadAllData({ preserveToast: true });
             } catch (err) {
               showToast(err.message, true);
             }
@@ -1502,7 +1668,7 @@ export function renderDashboardHtml(username: string): string {
             showToast('Service created.', false);
           }
           closeServiceModal();
-          await loadAllData();
+          await loadAllData({ preserveToast: true });
         } catch (err) {
           showToast(err.message, true);
         }

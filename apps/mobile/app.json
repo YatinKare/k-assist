@@ -8,6 +8,14 @@
     "scheme": "kassist",
     "userInterfaceStyle": "light",
     "newArchEnabled": true,
+    "plugins": [
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow K-Assist to access your photo library to upload your Assistant profile headshot."
+        }
+      ]
+    ],
     "ios": {
       "bundleIdentifier": "com.yatinkare.kassist",
       "buildNumber": "1",

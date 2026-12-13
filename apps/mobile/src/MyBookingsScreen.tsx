@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -21,7 +21,7 @@ import {
   Video,
 } from 'lucide-react-native';
 import { colors } from './data';
-import { BANK_TRANSFER_DETAILS, type PlatformBankSettings } from './lib/bankTransfer';
+import type { BankSettingsLoadResult } from './lib/bankTransfer';
 import {
   fetchPlatformBankSettings,
   type BookingRecord,
@@ -52,6 +52,7 @@ export type MyBookingsScreenProps = {
   onCancelBooking: (booking: BookingRecord) => Promise<void>;
   onAcceptProposal?: (booking: BookingRecord) => Promise<void>;
   onDeclineProposal?: (booking: BookingRecord) => Promise<void>;
+  onMessageAssistant?: (booking: BookingRecord) => void;
   onBrowseServices: () => void;
 };
 
@@ -104,19 +105,26 @@ export default function MyBookingsScreen({
   onCancelBooking,
   onAcceptProposal,
   onDeclineProposal,
+  onMessageAssistant,
   onBrowseServices,
 }: MyBookingsScreenProps) {
   const { currency } = useCurrency();
-  const [bankSettings, setBankSettings] = useState<PlatformBankSettings>(BANK_TRANSFER_DETAILS);
+  const [bankSettingsState, setBankSettingsState] = useState<'loading' | BankSettingsLoadResult>('loading');
   const [expandedOverrides, setExpandedOverrides] = useState<Record<string, boolean>>({});
   const [cancellingId, setCancellingId] = useState<string | null>(null);
   const [proposalActionId, setProposalActionId] = useState<string | null>(null);
 
+  const loadBankSettings = useCallback(async () => {
+    setBankSettingsState('loading');
+    const result = await fetchPlatformBankSettings();
+    setBankSettingsState(result);
+  }, []);
+
   useEffect(() => {
     let active = true;
-    void fetchPlatformBankSettings().then((settings) => {
+    void fetchPlatformBankSettings().then((result) => {
       if (active) {
-        setBankSettings(settings);
+        setBankSettingsState(result);
       }
     });
     return () => {
@@ -484,52 +492,87 @@ export default function MyBookingsScreen({
                             K-Assist bank transfer instructions
                           </Text>
                         </View>
-                        <View style={styles.transferRow}>
-                          <Text style={styles.transferKey}>Bank</Text>
-                          <Text style={styles.transferValue}>{bankSettings.bankName}</Text>
-                        </View>
-                        <View style={styles.transferRow}>
-                          <Text style={styles.transferKey}>Account</Text>
-                          <Text style={styles.transferValue} selectable>
-                            {bankSettings.accountNumber}
-                          </Text>
-                        </View>
-                        <View style={styles.transferRow}>
-                          <Text style={styles.transferKey}>Holder</Text>
-                          <Text style={styles.transferValue}>{bankSettings.accountHolder}</Text>
-                        </View>
-                        <View style={styles.transferRow}>
-                          <Text style={styles.transferKey}>Amount</Text>
-                          <Text style={styles.transferValue}>
-                            {formatKrw(booking.quotedPriceKrw)}
-                          </Text>
-                        </View>
-                        <View style={styles.transferRow}>
-                          <Text style={styles.transferKey}>Transfer memo</Text>
-                          <Text style={[styles.transferValue, styles.transferMemo]} selectable>
-                            {booking.referenceCode}
-                          </Text>
-                        </View>
-                        <Text style={styles.transferNote}>{bankSettings.note}</Text>
+                        {bankSettingsState === 'loading' ? (
+                          <Text style={styles.transferNote}>Loading verified bank transfer details…</Text>
+                        ) : bankSettingsState.status === 'ready' ? (
+                          <>
+                            <View style={styles.transferRow}>
+                              <Text style={styles.transferKey}>Bank</Text>
+                              <Text style={styles.transferValue}>{bankSettingsState.settings.bankName}</Text>
+                            </View>
+                            <View style={styles.transferRow}>
+                              <Text style={styles.transferKey}>Account</Text>
+                              <Text style={styles.transferValue} selectable>
+                                {bankSettingsState.settings.accountNumber}
+                              </Text>
+                            </View>
+                            <View style={styles.transferRow}>
+                              <Text style={styles.transferKey}>Holder</Text>
+                              <Text style={styles.transferValue}>{bankSettingsState.settings.accountHolder}</Text>
+                            </View>
+                            <View style={styles.transferRow}>
+                              <Text style={styles.transferKey}>Amount</Text>
+                              <Text style={styles.transferValue}>
+                                {formatKrw(booking.quotedPriceKrw)}
+                              </Text>
+                            </View>
+                            <View style={styles.transferRow}>
+                              <Text style={styles.transferKey}>Transfer memo</Text>
+                              <Text style={[styles.transferValue, styles.transferMemo]} selectable>
+                                {booking.referenceCode}
+                              </Text>
+                            </View>
+                            <Text style={styles.transferNote}>{bankSettingsState.settings.note}</Text>
+                          </>
+                        ) : (
+                          <>
+                            <Text style={styles.transferNote}>
+                              {bankSettingsState.reason === 'load_failed'
+                                ? 'Bank transfer details could not be loaded right now. Your booking is saved — tap Retry below.'
+                                : 'Bank transfer instructions are currently unavailable while payment details are being configured. Your booking is preserved.'}
+                            </Text>
+                            <Pressable
+                              accessibilityRole="button"
+                              onPress={() => void loadBankSettings()}
+                              style={({ pressed }) => [styles.transferRetryBtn, pressed && styles.pressed]}
+                            >
+                              <Text style={styles.transferRetryBtnText}>Retry</Text>
+                            </Pressable>
+                          </>
+                        )}
                       </View>
                     ) : null}
 
-                    {showCancel ? (
+                    {showCancel || onMessageAssistant ? (
                       <View style={styles.actionsRow}>
-                        <Pressable
-                          accessibilityRole="button"
-                          disabled={isCancelling}
-                          onPress={() => handleRequestCancel(booking)}
-                          style={({ pressed }) => [
-                            styles.cancelButton,
-                            isCancelling && styles.cancelButtonDisabled,
-                            pressed && !isCancelling && styles.pressed,
-                          ]}
-                        >
-                          <Text style={styles.cancelButtonText}>
-                            {isCancelling ? 'Cancelling...' : 'Cancel booking'}
-                          </Text>
-                        </Pressable>
+                        {onMessageAssistant ? (
+                          <Pressable
+                            testID={`booking-message-btn-${booking.referenceCode}`}
+                            accessibilityRole="button"
+                            accessibilityLabel={`Message ${booking.helper.name}`}
+                            onPress={() => onMessageAssistant(booking)}
+                            style={({ pressed }) => [styles.messageButton, pressed && styles.pressed]}
+                          >
+                            <MessageCircle size={14} color={colors.blue} strokeWidth={2} />
+                            <Text style={styles.messageButtonText}>Message assistant</Text>
+                          </Pressable>
+                        ) : null}
+                        {showCancel ? (
+                          <Pressable
+                            accessibilityRole="button"
+                            disabled={isCancelling}
+                            onPress={() => handleRequestCancel(booking)}
+                            style={({ pressed }) => [
+                              styles.cancelButton,
+                              isCancelling && styles.cancelButtonDisabled,
+                              pressed && !isCancelling && styles.pressed,
+                            ]}
+                          >
+                            <Text style={styles.cancelButtonText}>
+                              {isCancelling ? 'Cancelling...' : 'Cancel booking'}
+                            </Text>
+                          </Pressable>
+                        ) : null}
                       </View>
                     ) : null}
                   </View>
@@ -950,10 +993,44 @@ const styles = StyleSheet.create({
     fontFamily: 'Manrope_400Regular',
     marginTop: 4,
   },
+  transferRetryBtn: {
+    alignSelf: 'flex-start',
+    marginTop: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 10,
+    backgroundColor: colors.white,
+    borderWidth: 1,
+    borderColor: '#D6E0F5',
+  },
+  transferRetryBtnText: {
+    color: colors.blue,
+    fontSize: 12,
+    fontFamily: 'Manrope_700Bold',
+  },
   actionsRow: {
     paddingTop: 4,
     flexDirection: 'row',
+    flexWrap: 'wrap',
     justifyContent: 'flex-end',
+    gap: 8,
+  },
+  messageButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 14,
+    height: 36,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#C7DCFE',
+    backgroundColor: colors.pale,
+    justifyContent: 'center',
+  },
+  messageButtonText: {
+    color: colors.blue,
+    fontSize: 12,
+    fontFamily: 'Manrope_700Bold',
   },
   cancelButton: {
     paddingHorizontal: 14,

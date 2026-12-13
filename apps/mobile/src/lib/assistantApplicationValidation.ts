@@ -60,6 +60,7 @@ export type AssistantApplicationDraft = {
   full_name: string;
   avatar_url: string;
   nationality: string;
+  nationalities: string[];
   contact_email: string;
   languages: string[];
   bio: string;
@@ -130,11 +131,34 @@ export const DEFAULT_WEEKLY_AVAILABILITY: WeeklyAvailabilityWindow[] = [
   { day_of_week: 5, start_minute: 540, end_minute: 1080 },
 ];
 
-export const AVATAR_PRESETS = [
-  { id: 'preset-ananya', label: 'Warm neutral', value: 'preset:ananya', bg: '#E8DED1' },
-  { id: 'preset-daniel', label: 'Soft sage', value: 'preset:daniel', bg: '#DCE5DD' },
-  { id: 'preset-sarah', label: 'Ocean blue', value: 'preset:sarah', bg: '#DFE5F1' },
-] as const;
+export function isValidUploadedAvatarUrl(url: string | null | undefined): boolean {
+  const trimmed = url?.trim() ?? '';
+  return /^https?:\/\/.+/i.test(trimmed) && !trimmed.startsWith('preset:');
+}
+
+export function normalizeNationalityList(
+  nationalities?: string[] | null,
+  legacySingle?: string | null,
+): string[] {
+  const fromArray = Array.isArray(nationalities)
+    ? nationalities
+        .filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+        .map((item) => item.trim())
+    : [];
+  if (fromArray.length > 0) {
+    return [...new Set(fromArray)];
+  }
+  const single = legacySingle?.trim() ?? '';
+  if (!single) return [];
+  return [
+    ...new Set(
+      single
+        .split(',')
+        .map((item) => item.trim())
+        .filter(Boolean),
+    ),
+  ];
+}
 
 export function countBioWords(text: string): number {
   const trimmed = text.trim();
@@ -194,16 +218,22 @@ export function createEmptyApplicationDraft(prefill?: {
   fullName?: string | null;
   email?: string | null;
   nationality?: string | null;
+  nationalities?: string[];
   languages?: string[];
 }): AssistantApplicationDraft {
+  const normalizedNationalities = normalizeNationalityList(
+    prefill?.nationalities,
+    prefill?.nationality,
+  );
   return {
     status: 'draft',
     current_step: 0,
     consent_accepted: false,
     consent_accepted_at: null,
     full_name: prefill?.fullName?.trim() ?? '',
-    avatar_url: 'preset:ananya',
-    nationality: prefill?.nationality?.trim() ?? '',
+    avatar_url: '',
+    nationality: normalizedNationalities.join(', '),
+    nationalities: normalizedNationalities,
     contact_email: prefill?.email?.trim() ?? '',
     languages: prefill?.languages && prefill.languages.length > 0 ? [...prefill.languages] : ['English'],
     bio: '',
@@ -244,12 +274,16 @@ export function validateApplicationStep(
     if (!draft.full_name.trim()) {
       return 'Enter your full name.';
     }
-    if (!draft.nationality.trim()) {
-      return 'Select your nationality.';
-    }
     const email = draft.contact_email.trim();
     if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       return 'Enter a valid email address.';
+    }
+    if (!isValidUploadedAvatarUrl(draft.avatar_url)) {
+      return 'Upload a real headshot photo before continuing.';
+    }
+    const selectedNationalities = normalizeNationalityList(draft.nationalities, draft.nationality);
+    if (selectedNationalities.length === 0) {
+      return 'Select at least one nationality.';
     }
     if (draft.languages.length === 0) {
       return 'Select at least one language you speak natively or fluently.';

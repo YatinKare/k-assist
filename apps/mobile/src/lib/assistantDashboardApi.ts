@@ -68,19 +68,6 @@ export async function fetchAssistantHours(session: BookingSession): Promise<{
   return { windows: weekly.data, exclusions: exclusions.data.map(({ excluded_date, reason }) => ({ excluded_date, reason: reason ?? undefined })) };
 }
 
-export async function saveAssistantHours(
-  windows: WeeklyAvailabilityWindow[],
-  exclusions: DateExclusionDraft[],
-  session: BookingSession,
-) {
-  const authorization = await authorize(session);
-  const { error } = await getSupabaseClient()
-    .rpc('save_assistant_availability', { p_weekly: windows, p_exclusions: exclusions })
-    .setHeader('Authorization', authorization)
-    .abortSignal(session.signal);
-  if (error) throw new Error(error.message);
-}
-
 export async function fetchPendingAssistantChanges(session: BookingSession) {
   const authorization = await authorize(session);
   const { data, error } = await getSupabaseClient()
