@@ -16,6 +16,9 @@ export type ServiceItem = {
   description: string;
   icon: string;
   defaultDurationMinutes: number;
+  defaultHourlyRateKrw: number;
+  minHourlyRateKrw: number;
+  maxHourlyRateKrw: number;
   sortOrder: number;
 };
 
@@ -216,16 +219,30 @@ function mapBookingRecord(row: RawJoinedBooking, sessionUserId: string): Booking
   };
 }
 
+const FALLBACK_SERVICE_RATES: Record<
+  string,
+  { defaultRate: number; minRate: number; maxRate: number }
+> = {
+  bank: { defaultRate: 22000, minRate: 18000, maxRate: 32000 },
+  phone: { defaultRate: 18000, minRate: 15000, maxRate: 28000 },
+  forms: { defaultRate: 24000, minRate: 18000, maxRate: 35000 },
+  housing: { defaultRate: 25000, minRate: 20000, maxRate: 35000 },
+  university: { defaultRate: 18000, minRate: 15000, maxRate: 28000 },
+  shopping: { defaultRate: 18000, minRate: 15000, maxRate: 28000 },
+};
+
 export async function fetchCatalog(): Promise<{
   services: ServiceItem[];
   helpers: HelperProfile[];
 }> {
   const client = getSupabaseClient();
 
-  const [servicesRes, helpersRes, offeringsRes] = await Promise.all([
+  const [servicesWithRatesRes, helpersRes, offeringsRes] = await Promise.all([
     client
       .from('services')
-      .select('id, slug, name, category, description, icon_name, default_duration_minutes, sort_order')
+      .select(
+        'id, slug, name, category, description, icon_name, default_duration_minutes, default_hourly_rate_krw, min_hourly_rate_krw, max_hourly_rate_krw, sort_order',
+      )
       .eq('is_active', true)
       .order('sort_order', { ascending: true }),
     client
@@ -242,9 +259,43 @@ export async function fetchCatalog(): Promise<{
       .eq('is_active', true),
   ]);
 
-  if (servicesRes.error) {
-    throw new Error(`Failed to load services: ${servicesRes.error.message}`);
+  let serviceRows: Array<{
+    id: string;
+    slug: string;
+    name: string;
+    category: string;
+    description: string;
+    icon_name: string;
+    default_duration_minutes: number;
+    default_hourly_rate_krw?: number;
+    min_hourly_rate_krw?: number;
+    max_hourly_rate_krw?: number;
+    sort_order: number;
+  }> = [];
+
+  if (servicesWithRatesRes.error) {
+    const isMissingRateColumns =
+      servicesWithRatesRes.error.code === '42703' ||
+      servicesWithRatesRes.error.code === 'PGRST204' ||
+      /hourly_rate_krw/i.test(servicesWithRatesRes.error.message);
+
+    if (isMissingRateColumns) {
+      const legacyServicesRes = await client
+        .from('services')
+        .select('id, slug, name, category, description, icon_name, default_duration_minutes, sort_order')
+        .eq('is_active', true)
+        .order('sort_order', { ascending: true });
+      if (legacyServicesRes.error) {
+        throw new Error(`Failed to load services: ${legacyServicesRes.error.message}`);
+      }
+      serviceRows = legacyServicesRes.data ?? [];
+    } else {
+      throw new Error(`Failed to load services: ${servicesWithRatesRes.error.message}`);
+    }
+  } else {
+    serviceRows = servicesWithRatesRes.data ?? [];
   }
+
   if (helpersRes.error) {
     throw new Error(`Failed to load helpers: ${helpersRes.error.message}`);
   }
@@ -252,16 +303,26 @@ export async function fetchCatalog(): Promise<{
     throw new Error(`Failed to load helper offerings: ${offeringsRes.error.message}`);
   }
 
-  const services: ServiceItem[] = (servicesRes.data ?? []).map((row) => ({
-    id: row.id,
-    slug: row.slug,
-    name: row.name,
-    category: row.category,
-    description: row.description,
-    icon: row.icon_name,
-    defaultDurationMinutes: row.default_duration_minutes,
-    sortOrder: row.sort_order,
-  }));
+  const services: ServiceItem[] = serviceRows.map((row) => {
+    const fallback = FALLBACK_SERVICE_RATES[row.slug] ?? {
+      defaultRate: 20000,
+      minRate: 15000,
+      maxRate: 35000,
+    };
+    return {
+      id: row.id,
+      slug: row.slug,
+      name: row.name,
+      category: row.category,
+      description: row.description,
+      icon: row.icon_name,
+      defaultDurationMinutes: row.default_duration_minutes,
+      defaultHourlyRateKrw: row.default_hourly_rate_krw ?? fallback.defaultRate,
+      minHourlyRateKrw: row.min_hourly_rate_krw ?? fallback.minRate,
+      maxHourlyRateKrw: row.max_hourly_rate_krw ?? fallback.maxRate,
+      sortOrder: row.sort_order,
+    };
+  });
 
   const serviceById = new Map<string, ServiceItem>(services.map((service) => [service.id, service]));
 

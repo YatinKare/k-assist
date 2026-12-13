@@ -451,6 +451,7 @@ function Shell() {
           importantForAccessibility={pickerVisible ? 'no-hide-descendants' : 'auto'}
         >
           <HelperModeScreen
+            session={bookingSession}
             bookings={bookings}
             services={services}
             helpers={helpers}
@@ -458,6 +459,8 @@ function Shell() {
             catalogLoading={catalogLoading}
             bookingsUnavailable={!!bookingsError}
             catalogUnavailable={!!catalogError}
+            onProfilePublished={loadCatalog}
+            onRefreshCatalog={loadCatalog}
             onSwitchToSeeker={() => handleSelectRole('seeker')}
           />
         </View>
