@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Image,
   KeyboardAvoidingView,
   Linking,
   Modal,
@@ -17,7 +18,6 @@ import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-cont
 import * as Haptics from 'expo-haptics';
 import {
   AlertCircle,
-  ArrowLeft,
   ArrowRight,
   Ban,
   CheckCircle2,
@@ -41,12 +41,15 @@ import {
   createEmptyApplicationDraft,
   DEFAULT_WEEKLY_AVAILABILITY,
   formatAssistantStatusMeta,
+  isValidUploadedAvatarUrl,
   MAX_BIO_WORDS,
+  normalizeNationalityList,
   type AssistantAccountState,
   type AssistantApplicationDraft,
   type DateExclusionDraft,
   type WeeklyAvailabilityWindow,
 } from './lib/assistantApplicationApi';
+import { SUPPORT_MAILTO } from './lib/legal';
 import { useOnboarding } from './lib/onboarding';
 import type { BookingSession } from './lib/supabase';
 import type { ServiceItem } from './types';
@@ -59,10 +62,7 @@ type AssistantStatusViewProps = {
   onRefresh: () => Promise<void>;
   onStateUpdated: (next: AssistantAccountState) => void;
   onProfilePublished: () => Promise<void>;
-  onSwitchToClient: () => void;
 };
-
-const CONTACT_URL = 'https://k-assist.pages.dev/contact';
 
 export default function AssistantStatusView({
   accountState,
@@ -72,7 +72,6 @@ export default function AssistantStatusView({
   onRefresh,
   onStateUpdated,
   onProfilePublished,
-  onSwitchToClient,
 }: AssistantStatusViewProps) {
   const insets = useSafeAreaInsets();
   const { nationalities, languages } = useOnboarding();
@@ -121,10 +120,16 @@ export default function AssistantStatusView({
     if (application) {
       return application;
     }
+    const defaultNationalities =
+      profile?.nationalities && profile.nationalities.length > 0
+        ? profile.nationalities
+        : profile?.country
+          ? normalizeNationalityList(undefined, profile.country)
+          : nationalities;
     return createEmptyApplicationDraft({
       fullName: profile?.displayName && profile.displayName !== 'Guest' ? profile.displayName : '',
       email: session.email ?? '',
-      nationality: profile?.country || nationalities[0] || '',
+      nationalities: defaultNationalities,
       languages:
         profile?.languages && profile.languages.length > 0
           ? profile.languages
@@ -163,7 +168,7 @@ export default function AssistantStatusView({
     setSetupModalOpen(true);
   };
 
-  const handleExitDraftSaved = (savedDraft: AssistantApplicationDraft) => {
+  const handleExitDraftSaved = (savedDraft: AssistantApplicationDraft, savedToServer: boolean) => {
     setApplicationModalOpen(false);
     const nextStatus =
       status === 'changes_requested' ? 'changes_requested' : 'draft';
@@ -171,9 +176,11 @@ export default function AssistantStatusView({
       ...accountState,
       assistantStatus: nextStatus,
       application: savedDraft,
-      hasLocalDraft: true,
+      hasLocalDraft: savedToServer,
     });
-    showDraftSavedToast();
+    if (savedToServer) {
+      showDraftSavedToast();
+    }
   };
 
   const handleSubmitted = (submitted: AssistantApplicationDraft) => {
@@ -214,6 +221,19 @@ export default function AssistantStatusView({
       return;
     }
 
+    const resolvedNationalities = normalizeNationalityList(
+      application?.nationalities?.length
+        ? application.nationalities
+        : profile?.nationalities?.length
+          ? profile.nationalities
+          : nationalities,
+      application?.nationality || profile?.country,
+    );
+    const resolvedAvatarUrl =
+      (isValidUploadedAvatarUrl(application?.avatar_url) ? application?.avatar_url : '') ||
+      (isValidUploadedAvatarUrl(profile?.avatarUrl) ? profile?.avatarUrl : '') ||
+      '';
+
     setPublishing(true);
     setSetupError(null);
     try {
@@ -222,14 +242,15 @@ export default function AssistantStatusView({
           display_name: trimmedName,
           tagline: trimmedTagline,
           bio: trimmedBio,
-          country: application?.nationality || profile?.country || nationalities[0] || 'Korea',
+          country: resolvedNationalities.join(', ') || 'South Korea',
+          nationalities: resolvedNationalities,
           city: profile?.city || 'Busan',
           area: trimmedArea,
           languages:
             application?.languages && application.languages.length > 0
               ? application.languages
               : profile?.languages ?? ['English'],
-          avatar_url: application?.avatar_url || profile?.avatarUrl || 'preset:ananya',
+          avatar_url: resolvedAvatarUrl,
           public_area_lat: application?.public_area_lat ?? profile?.publicAreaLat ?? 35.1587,
           public_area_lng: application?.public_area_lng ?? profile?.publicAreaLng ?? 129.1003,
           public_area_label: trimmedArea,
@@ -468,7 +489,7 @@ export default function AssistantStatusView({
 
             <Pressable
               accessibilityRole="link"
-              onPress={() => void Linking.openURL(CONTACT_URL)}
+              onPress={() => void Linking.openURL(SUPPORT_MAILTO)}
               style={({ pressed }) => [styles.secondaryBtn, pressed && styles.pressed]}
             >
               <Text style={styles.secondaryBtnText}>Contact K-Assist support</Text>
@@ -490,7 +511,7 @@ export default function AssistantStatusView({
 
             <Pressable
               accessibilityRole="link"
-              onPress={() => void Linking.openURL(CONTACT_URL)}
+              onPress={() => void Linking.openURL(SUPPORT_MAILTO)}
               style={({ pressed }) => [styles.secondaryBtn, pressed && styles.pressed]}
             >
               <Text style={styles.secondaryBtnText}>Contact K-Assist support</Text>
@@ -498,16 +519,6 @@ export default function AssistantStatusView({
             </Pressable>
           </View>
         ) : null}
-
-        <Pressable
-          testID="helper-switch-to-seeker"
-          accessibilityRole="button"
-          onPress={onSwitchToClient}
-          style={({ pressed }) => [styles.switchButton, pressed && styles.pressed]}
-        >
-          <ArrowLeft size={16} color={colors.blue} />
-          <Text style={styles.switchButtonText}>Switch back to Client mode</Text>
-        </Pressable>
       </ScrollView>
 
       {draftToastVisible ? (
@@ -574,6 +585,7 @@ export default function AssistantStatusView({
             <ScrollView
               style={styles.screen}
               contentContainerStyle={styles.setupContent}
+              keyboardDismissMode="on-drag"
               keyboardShouldPersistTaps="handled"
               showsVerticalScrollIndicator={false}
             >
@@ -582,6 +594,22 @@ export default function AssistantStatusView({
                 Confirm how Clients will see you in the marketplace. Only public fields appear on
                 your profile — your private address and bank details remain hidden.
               </Text>
+
+              {isValidUploadedAvatarUrl(application?.avatar_url || profile?.avatarUrl) ? (
+                <View style={styles.setupAvatarBanner}>
+                  <Image
+                    source={{ uri: (application?.avatar_url || profile?.avatarUrl) ?? '' }}
+                    style={styles.setupAvatarImg}
+                    accessibilityLabel="Approved profile headshot"
+                  />
+                  <View style={styles.flex1}>
+                    <Text style={styles.fieldLabel}>Approved headshot</Text>
+                    <Text style={styles.cardBody}>
+                      Your uploaded headshot will appear on your public Assistant card.
+                    </Text>
+                  </View>
+                </View>
+              ) : null}
 
               <View style={styles.setupCard}>
                 <Text style={styles.fieldLabel}>Public display name</Text>
@@ -768,6 +796,22 @@ const styles = StyleSheet.create({
     backgroundColor: colors.pale,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  setupAvatarBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: colors.white,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: colors.line,
+    padding: 12,
+  },
+  setupAvatarImg: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    backgroundColor: colors.pale,
   },
   warnIconWrap: {
     backgroundColor: '#FFEDD5',

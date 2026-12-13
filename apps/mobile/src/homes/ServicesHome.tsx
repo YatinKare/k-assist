@@ -54,8 +54,16 @@ export default function ServicesHome({
           helper.offerings.some(offering => offering.serviceId === selected.id),
       )
       .sort((a, b) => {
-        const aMatch = normalizedNationalities.has(a.country.trim().toLowerCase()) ? 0 : 1;
-        const bMatch = normalizedNationalities.has(b.country.trim().toLowerCase()) ? 0 : 1;
+        const aMatch = a.nationalities.some(nat =>
+          normalizedNationalities.has(nat.trim().toLowerCase()),
+        )
+          ? 0
+          : 1;
+        const bMatch = b.nationalities.some(nat =>
+          normalizedNationalities.has(nat.trim().toLowerCase()),
+        )
+          ? 0
+          : 1;
         return aMatch - bMatch;
       });
   }, [helpers, languages, nationalities, selected]);

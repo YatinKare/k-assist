@@ -7,6 +7,7 @@ export const CHANGE_REQUEST_LABELS = {
   area: 'Operating area',
   payout: 'Payout account',
   services: 'Services',
+  availability: 'Weekly availability',
 } as const;
 
 export type AssistantChangeType = keyof typeof CHANGE_REQUEST_LABELS;

@@ -6,10 +6,21 @@ export type PlatformBankSettings = {
   commissionRateBps: number;
 };
 
-export const BANK_TRANSFER_DETAILS: PlatformBankSettings = {
-  bankName: 'KB Kookmin Bank',
-  accountHolder: 'K-Assist Korea (Demo)',
-  accountNumber: '123401-04-567890',
-  note: 'Include your booking code as the transfer memo. Toss Payments is coming soon.',
-  commissionRateBps: 1500,
-};
+export type BankSettingsLoadResult =
+  | { status: 'ready'; settings: PlatformBankSettings }
+  | { status: 'unavailable'; reason: 'not_configured' | 'load_failed' };
+
+const FAKE_DEMO_ACCOUNT_NUMBER = '123401-04-567890';
+
+export function isConfiguredBankSettings(
+  settings: Partial<PlatformBankSettings> | null | undefined,
+): settings is PlatformBankSettings {
+  if (!settings) return false;
+  const bankName = settings.bankName?.trim() ?? '';
+  const accountHolder = settings.accountHolder?.trim() ?? '';
+  const accountNumber = settings.accountNumber?.trim() ?? '';
+  if (!bankName || !accountHolder || !accountNumber) return false;
+  if (accountNumber === FAKE_DEMO_ACCOUNT_NUMBER) return false;
+  if (/\(demo\)/i.test(accountHolder)) return false;
+  return true;
+}

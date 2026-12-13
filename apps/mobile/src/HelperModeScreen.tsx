@@ -29,7 +29,7 @@ export default function HelperModeScreen({ session, ...props }: Props) {
   return <AssistantAccount key={session.userId} {...props} session={session} />;
 }
 
-function AssistantAccount({ session, services, onRefreshCatalog, onSwitchToClient }: Omit<Props, 'session'> & { session: BookingSession }) {
+function AssistantAccount({ session, services, onRefreshCatalog }: Omit<Props, 'session'> & { session: BookingSession }) {
   const { data, setData, loading, error, refresh } = useDashboardData(fetchAssistantAccountState, session);
   const handleProfilePublished = useCallback(async () => {
     await Promise.all([refresh(), onRefreshCatalog?.()]);
@@ -53,7 +53,6 @@ function AssistantAccount({ session, services, onRefreshCatalog, onSwitchToClien
         onRefresh={refresh}
         onStateUpdated={setData}
         onProfilePublished={handleProfilePublished}
-        onSwitchToClient={onSwitchToClient}
       />
     );
   }

@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import OperatingAreaMap from '../components/OperatingAreaMap';
+import { CountryMultiSelector, LanguageMultiSelector } from '../components/PreferenceSelectors';
 import { colors } from '../data';
-import { countBioWords, type AssistantAccountState } from '../lib/assistantApplicationApi';
+import { countBioWords, normalizeNationalityList, type AssistantAccountState } from '../lib/assistantApplicationApi';
 import { CHANGE_REQUEST_LABELS, maskBankAccount, type AssistantChangeType } from '../lib/assistantDashboard';
 import { fetchAssistantListings, fetchPendingAssistantChanges, submitAssistantChange } from '../lib/assistantDashboardApi';
 import { formatKstFullDate, formatKrw } from '../lib/format';
@@ -19,7 +20,7 @@ import {
 
 type ActiveAccount = AssistantAccountState & { profile: NonNullable<AssistantAccountState['profile']> };
 type ChangeInput = Parameters<typeof submitAssistantChange>[0];
-type ServiceChange = { service_id: string; price_krw: string; meeting_modes: MeetingMode[] };
+type ServiceChange = { service_id: string; meeting_modes: MeetingMode[] };
 
 export default function AssistantProfile({ account, session, services, refreshAccount, accountError, accountLoading }: {
   account: AssistantAccountState;
@@ -68,6 +69,9 @@ export default function AssistantProfile({ account, session, services, refreshAc
             <Text style={styles.label}>{profile.displayName}</Text>
             {!!profile.tagline && <Text style={styles.detail}>{profile.tagline}</Text>}
             {!!profile.bio && <Text style={styles.detail}>{profile.bio}</Text>}
+            {!!profile.nationalities.length && (
+              <Text style={styles.meta}>Nationalities: {profile.nationalities.join(', ')}</Text>
+            )}
             {!!profile.languages.length && <Text style={styles.meta}>{profile.languages.join(' · ')}</Text>}
           </View>
           <View style={styles.card}>
@@ -135,7 +139,10 @@ function ChangeForm({ type, account, session, services, close, submitted }: {
   const { profile, privateDetails } = account;
   const [tagline, setTagline] = useState(profile.tagline);
   const [bio, setBio] = useState(profile.bio);
-  const [languages, setLanguages] = useState(profile.languages.join(', '));
+  const [selectedNationalities, setSelectedNationalities] = useState<string[]>(() =>
+    normalizeNationalityList(profile.nationalities, profile.country),
+  );
+  const [selectedLanguages, setSelectedLanguages] = useState<string[]>(profile.languages);
   const [bank, setBank] = useState(privateDetails?.payoutBankName ?? '');
   const [holder, setHolder] = useState(privateDetails?.payoutAccountHolder ?? '');
   const [accountNumber, setAccountNumber] = useState('');
@@ -147,7 +154,7 @@ function ChangeForm({ type, account, session, services, close, submitted }: {
   const [searchMessage, setSearchMessage] = useState('');
   const listings = useDashboardData(fetchAssistantListings, session, type === 'services');
   const previousServices = listings.data?.map(row => ({
-    service_id: row.service_id, price_krw: String(row.price_krw), meeting_modes: row.meeting_modes,
+    service_id: row.service_id, meeting_modes: row.meeting_modes,
   }));
   const [serviceEdits, setServiceEdits] = useState<ServiceChange[]>();
   const serviceRows = serviceEdits ?? previousServices ?? [];
@@ -173,11 +180,22 @@ function ChangeForm({ type, account, session, services, close, submitted }: {
     if (type === 'profile') {
       const words = countBioWords(bio);
       if (words < 1 || words > 200) throw new Error('Enter a bio between 1 and 200 words.');
-      const nextLanguages = [...new Set(languages.split(',').map(value => value.trim()).filter(Boolean))];
-      if (!nextLanguages.length) throw new Error('Enter at least one language.');
+      if (!selectedNationalities.length) throw new Error('Select at least one nationality.');
+      if (!selectedLanguages.length) throw new Error('Select at least one native or fluent language.');
+      const prevNationalities = normalizeNationalityList(profile.nationalities, profile.country);
       return {
-        previous: { tagline: profile.tagline, bio: profile.bio, languages: profile.languages },
-        proposed: { tagline: tagline.trim(), bio: bio.trim(), languages: nextLanguages },
+        previous: {
+          tagline: profile.tagline,
+          bio: profile.bio,
+          nationalities: prevNationalities,
+          languages: profile.languages,
+        },
+        proposed: {
+          tagline: tagline.trim(),
+          bio: bio.trim(),
+          nationalities: selectedNationalities,
+          languages: selectedLanguages,
+        },
       };
     }
     if (type === 'payout') {
@@ -218,7 +236,7 @@ function ChangeForm({ type, account, session, services, close, submitted }: {
         operating_radius_km: profile.operatingRadiusKm,
       };
       if (!address && radius === profile.operatingRadiusKm) return { previous, proposed: previous };
-      const approximate = computeApproximateCenter(lat, lng, `${session.userId}:${label}`, radius);
+      const approximate = computeApproximateCenter(lat, lng, label, radius, address?.city ?? profile.city);
       return {
         previous,
         proposed: {
@@ -236,14 +254,15 @@ function ChangeForm({ type, account, session, services, close, submitted }: {
     }
 
     if (!previousServices) throw new Error('Load your approved services before requesting changes.');
-    if (serviceRows.some(row =>
-      !/^\d+$/.test(row.price_krw) || Number(row.price_krw) > 2_147_483_647 || !row.meeting_modes.length,
-    )) {
-      throw new Error('Enter an hourly rate in whole won and choose a meeting mode for each service.');
+    if (serviceRows.length === 0) {
+      throw new Error('Keep at least one service selected.');
+    }
+    if (serviceRows.some(row => !row.meeting_modes.length)) {
+      throw new Error('Choose at least one meeting mode for each service.');
     }
     const snapshot = (rows: ServiceChange[]) => [...rows]
       .sort((a, b) => a.service_id.localeCompare(b.service_id))
-      .map(row => ({ ...row, price_krw: Number(row.price_krw), meeting_modes: [...row.meeting_modes].sort() }));
+      .map(row => ({ service_id: row.service_id, meeting_modes: [...row.meeting_modes].sort() }));
     return { previous: { services: snapshot(previousServices) }, proposed: { services: snapshot(serviceRows) } };
   };
 
@@ -272,7 +291,24 @@ function ChangeForm({ type, account, session, services, close, submitted }: {
         <>
           <Field label="Tagline" value={tagline} onChangeText={setTagline} editable={!busy} />
           <Field label="Bio" value={bio} multiline onChangeText={setBio} editable={!busy} />
-          <Field label="Languages (comma-separated)" value={languages} onChangeText={setLanguages} editable={!busy} />
+          <View style={styles.field}>
+            <Text style={styles.detail}>Nationalities</Text>
+            <CountryMultiSelector
+              selected={selectedNationalities}
+              onChange={setSelectedNationalities}
+              disabled={busy}
+              testIdPrefix="profile-change-nationality"
+            />
+          </View>
+          <View style={styles.field}>
+            <Text style={styles.detail}>Languages (native or fluent only)</Text>
+            <LanguageMultiSelector
+              selected={selectedLanguages}
+              onChange={setSelectedLanguages}
+              disabled={busy}
+              testIdPrefix="profile-change-language"
+            />
+          </View>
         </>
       )}
       {type === 'payout' && (
@@ -329,6 +365,9 @@ function ChangeForm({ type, account, session, services, close, submitted }: {
       )}
       {type === 'services' && (
         <>
+          <Text style={styles.meta}>
+            Choose which services and meeting modes you offer. Hourly rates are assigned by K-Assist admin.
+          </Text>
           <LoadStatus loading={listings.loading && !listings.data} error={listings.error} refresh={listings.refresh} />
           {serviceRows.map(row => {
             const service = services.find(item => item.id === row.service_id);
@@ -336,10 +375,18 @@ function ChangeForm({ type, account, session, services, close, submitted }: {
             return (
               <View key={row.service_id} style={styles.card}>
                 <View style={styles.row}>
-                  <Text style={[styles.label, styles.fill]}>{service?.name ?? listing?.services?.name ?? 'Service'}</Text>
+                  <View style={styles.fill}>
+                    <Text style={styles.label}>{service?.name ?? listing?.services?.name ?? 'Service'}</Text>
+                    <Text style={styles.meta}>
+                      {listing
+                        ? `${formatKrw(listing.price_krw)}/hr · Set by K-Assist admin`
+                        : service
+                          ? `Rate set by admin during review · Illustrative ${formatKrw(service.minHourlyRateKrw)}–${formatKrw(service.maxHourlyRateKrw)}/hr`
+                          : 'Rate set by admin during review'}
+                    </Text>
+                  </View>
                   <Action label="Remove" destructive onPress={() => setServiceEdits(serviceRows.filter(item => item !== row))} disabled={busy} />
                 </View>
-                <Field label="Hourly rate (KRW)" value={row.price_krw} onChangeText={price_krw => updateService(row.service_id, { price_krw })} keyboardType="number-pad" editable={!busy} />
                 <View style={styles.actions}>
                   {(['in_person', 'video', 'chat'] as const).map((mode, index) => (
                     <Action
@@ -369,13 +416,15 @@ function ChangeForm({ type, account, session, services, close, submitted }: {
               style={[styles.card, styles.row]}
               onPress={() => {
                 setServiceEdits([...serviceRows, {
-                  service_id: service.id, price_krw: String(service.defaultHourlyRateKrw), meeting_modes: ['in_person'],
+                  service_id: service.id, meeting_modes: ['in_person'],
                 }]);
                 setAddingService(false);
               }}
             >
               <Text style={[styles.label, styles.fill]}>{service.name}</Text>
-              <Text style={styles.meta}>{formatKrw(service.defaultHourlyRateKrw)}/hr</Text>
+              <Text style={styles.meta}>
+                {formatKrw(service.minHourlyRateKrw)}–{formatKrw(service.maxHourlyRateKrw)}/hr
+              </Text>
             </Pressable>
           ))}
         </>

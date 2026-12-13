@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  AppState,
   Image,
+  Keyboard,
   KeyboardAvoidingView,
   Linking,
   Platform,
@@ -11,14 +13,15 @@ import {
   Text,
   TextInput,
   View,
-  type ImageSourcePropType,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
+import * as ImagePicker from 'expo-image-picker';
 import {
   ArrowLeft,
   ArrowRight,
   Building2,
+  Camera,
   Check,
   ExternalLink,
   Lock,
@@ -27,21 +30,25 @@ import {
   Send,
   ShieldCheck,
   Sparkles,
+  Upload,
   UserRound,
   X,
 } from 'lucide-react-native';
 import { colors } from './data';
 import OperatingAreaMap from './components/OperatingAreaMap';
+import { CountryMultiSelector, LanguageMultiSelector } from './components/PreferenceSelectors';
 import WeeklyAvailabilityEditor from './components/WeeklyAvailabilityEditor';
 import {
-  AVATAR_PRESETS,
   clampStep,
   CONTACT_METHOD_OPTIONS,
   countBioWords,
+  isValidUploadedAvatarUrl,
   KOREAN_BANK_PRESETS,
   MAX_BIO_WORDS,
+  normalizeNationalityList,
   saveAssistantApplicationDraft,
   submitAssistantApplication,
+  uploadAssistantHeadshot,
   validateApplicationForSubmit,
   validateApplicationStep,
   type ApplicationMeetingMode,
@@ -49,10 +56,9 @@ import {
   type SelectedServiceDraft,
 } from './lib/assistantApplicationApi';
 import { formatKrw } from './lib/format';
-import { LANGUAGE_OPTIONS, NATIONALITY_OPTIONS } from './lib/onboarding';
+import { LEGAL_URLS } from './lib/legal';
 import {
   computeApproximateCenter,
-  KOREA_DISTRICT_PRESETS,
   OPERATING_RADII_KM,
   searchKoreaAddresses,
   type KoreaAddressSuggestion,
@@ -67,19 +73,11 @@ type AssistantApplicationFlowProps = {
   profileId: string;
   session: BookingSession;
   services: ServiceItem[];
-  onExitDraftSaved: (draft: AssistantApplicationDraft) => void;
+  onExitDraftSaved: (draft: AssistantApplicationDraft, savedToServer: boolean) => void;
   onSubmitted: (submitted: AssistantApplicationDraft) => void;
 };
 
 const TOTAL_STEPS = 4;
-const PRIVACY_URL = 'https://k-assist.pages.dev/privacy';
-const TERMS_URL = 'https://k-assist.pages.dev/terms';
-
-const PRESET_IMAGES: Record<string, ImageSourcePropType> = {
-  'preset:ananya': require('../assets/ananya.jpg'),
-  'preset:daniel': require('../assets/daniel.jpg'),
-  'preset:sarah': require('../assets/sarah.jpg'),
-};
 
 const MODE_LABELS: { id: ApplicationMeetingMode; label: string }[] = [
   { id: 'in_person', label: 'In person' },
@@ -98,78 +96,234 @@ export default function AssistantApplicationFlow({
   const insets = useSafeAreaInsets();
   const scrollRef = useRef<ScrollView>(null);
 
-  const [draft, setDraft] = useState<AssistantApplicationDraft>(() => ({
-    ...initialDraft,
-    current_step: clampStep(initialDraft.current_step),
-  }));
+  const [draft, setDraft] = useState<AssistantApplicationDraft>(() => {
+    const nationalities = normalizeNationalityList(
+      initialDraft.nationalities,
+      initialDraft.nationality,
+    );
+    return {
+      ...initialDraft,
+      nationalities,
+      nationality: nationalities.join(', '),
+      current_step: clampStep(initialDraft.current_step),
+    };
+  });
   const [step, setStep] = useState<number>(() => clampStep(initialDraft.current_step));
   const [stepError, setStepError] = useState<string | null>(null);
   const [savingDraft, setSavingDraft] = useState(false);
+  const [autosaveState, setAutosaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [submitting, setSubmitting] = useState(false);
+
+  // Headshot upload state (Step 1)
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const [photoError, setPhotoError] = useState<string | null>(null);
 
   // Address lookup state (Step 1)
   const [addressQuery, setAddressQuery] = useState(initialDraft.private_korean_address);
   const [addressSearching, setAddressSearching] = useState(false);
   const [addressResults, setAddressResults] = useState<KoreaAddressSuggestion[]>([]);
-  const [showAddressResults, setShowAddressResults] = useState(false);
+  const [addressSearched, setAddressSearched] = useState(false);
 
-  // Custom avatar URL toggle
-  const [customPhotoUrl, setCustomPhotoUrl] = useState(
-    initialDraft.avatar_url && !initialDraft.avatar_url.startsWith('preset:')
-      ? initialDraft.avatar_url
-      : '',
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
+  const stepRef = useRef(step);
+  stepRef.current = step;
+  const dirtyRef = useRef(false);
+  const autosaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const inFlightSaveRef = useRef<Promise<{ draft: AssistantApplicationDraft; syncedToServer: boolean }> | null>(null);
+
+  const clearAutosaveTimer = useCallback(() => {
+    if (autosaveTimerRef.current) {
+      clearTimeout(autosaveTimerRef.current);
+      autosaveTimerRef.current = null;
+    }
+  }, []);
+
+  const persistDraftNow = useCallback(
+    async (
+      candidate?: AssistantApplicationDraft,
+    ): Promise<{ draft: AssistantApplicationDraft; syncedToServer: boolean } | null> => {
+      clearAutosaveTimer();
+      const target: AssistantApplicationDraft = candidate ?? {
+        ...draftRef.current,
+        current_step: stepRef.current,
+      };
+      setAutosaveState('saving');
+      const run = saveAssistantApplicationDraft(target, profileId, session);
+      inFlightSaveRef.current = run;
+      try {
+        const res = await run;
+        if (inFlightSaveRef.current === run) {
+          dirtyRef.current = false;
+          setAutosaveState('saved');
+        }
+        return res;
+      } catch (err) {
+        if (inFlightSaveRef.current === run) {
+          setAutosaveState('error');
+        }
+        throw err;
+      } finally {
+        if (inFlightSaveRef.current === run) {
+          inFlightSaveRef.current = null;
+        }
+      }
+    },
+    [clearAutosaveTimer, profileId, session],
   );
+
+  const scheduleAutosave = useCallback(() => {
+    dirtyRef.current = true;
+    clearAutosaveTimer();
+    autosaveTimerRef.current = setTimeout(() => {
+      autosaveTimerRef.current = null;
+      if (!dirtyRef.current || submitting) return;
+      void persistDraftNow().catch(() => {
+        // Error reflected in autosaveState; user sees honest retry cue
+      });
+    }, 1200);
+  }, [clearAutosaveTimer, persistDraftNow, submitting]);
 
   const updateDraft = useCallback(
     (patch: Partial<AssistantApplicationDraft>) => {
       setStepError(null);
-      setDraft((prev) => ({ ...prev, ...patch }));
+      setDraft((prev) => {
+        const next = { ...prev, ...patch };
+        draftRef.current = next;
+        return next;
+      });
+      scheduleAutosave();
     },
-    [],
+    [scheduleAutosave],
   );
 
-  const persistDraftSilently = useCallback(
-    async (candidate: AssistantApplicationDraft): Promise<AssistantApplicationDraft> => {
-      try {
-        const res = await saveAssistantApplicationDraft(candidate, profileId, session);
-        return res.draft;
-      } catch {
-        // Local AsyncStorage cache is already updated even if network save fails
-        return candidate;
+  // Flush unsaved edits when app goes to background or becomes inactive
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (nextState) => {
+      if ((nextState === 'background' || nextState === 'inactive') && dirtyRef.current && !submitting) {
+        void persistDraftNow().catch(() => {
+          // Will stay marked dirty/error so user can retry on resume
+        });
       }
-    },
-    [profileId, session],
-  );
+    });
+    return () => {
+      clearAutosaveTimer();
+      sub.remove();
+    };
+  }, [clearAutosaveTimer, persistDraftNow, submitting]);
+
+  const handlePickHeadshot = useCallback(async () => {
+    if (uploadingPhoto || submitting) return;
+    setPhotoError(null);
+    setStepError(null);
+    Keyboard.dismiss();
+
+    try {
+      if (Platform.OS !== 'web') {
+        const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+        if (!perm.granted) {
+          setPhotoError('Photo library access is required to upload your headshot.');
+          return;
+        }
+      }
+
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        allowsEditing: true,
+        aspect: [1, 1],
+        quality: 0.82,
+      });
+
+      if (result.canceled || !result.assets || result.assets.length === 0) {
+        return;
+      }
+
+      const asset = result.assets[0];
+      setUploadingPhoto(true);
+      const uploadedUrl = await uploadAssistantHeadshot(
+        {
+          uri: asset.uri,
+          mimeType: asset.mimeType,
+          fileSize: asset.fileSize,
+        },
+        session,
+      );
+
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      const updated: AssistantApplicationDraft = {
+        ...draftRef.current,
+        avatar_url: uploadedUrl,
+        current_step: stepRef.current,
+      };
+      draftRef.current = updated;
+      setDraft(updated);
+      await persistDraftNow(updated).catch(() => {
+        // Photo URL is already stored in state and Storage; user can retry draft save
+      });
+    } catch (error) {
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+      setPhotoError(
+        error instanceof Error
+          ? error.message
+          : 'Could not upload your headshot right now. Please try again.',
+      );
+    } finally {
+      setUploadingPhoto(false);
+    }
+  }, [persistDraftNow, session, submitting, uploadingPhoto]);
 
   const handleSaveAndExit = useCallback(async () => {
+    if (savingDraft || submitting || uploadingPhoto) return;
+    Keyboard.dismiss();
     void Haptics.selectionAsync();
     setSavingDraft(true);
+    setStepError(null);
     const snapshot: AssistantApplicationDraft = {
-      ...draft,
-      current_step: step,
+      ...draftRef.current,
+      current_step: stepRef.current,
     };
-    const saved = await persistDraftSilently(snapshot);
-    setSavingDraft(false);
-    onExitDraftSaved(saved);
-  }, [draft, step, persistDraftSilently, onExitDraftSaved]);
+    try {
+      const saved = await persistDraftNow(snapshot);
+      if (saved && saved.syncedToServer) {
+        onExitDraftSaved(saved.draft, true);
+      } else {
+        setStepError('Could not confirm your draft was saved. Please check your connection and try again.');
+      }
+    } catch (error) {
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+      setStepError(
+        error instanceof Error
+          ? error.message
+          : 'Could not save your draft right now. Please check your connection and try again.',
+      );
+    } finally {
+      setSavingDraft(false);
+    }
+  }, [savingDraft, submitting, uploadingPhoto, persistDraftNow, onExitDraftSaved]);
 
   const handleBack = useCallback(async () => {
     if (step === 0) {
       await handleSaveAndExit();
       return;
     }
+    Keyboard.dismiss();
     void Haptics.selectionAsync();
     const prevStep = step - 1;
-    const nextDraft = { ...draft, current_step: prevStep };
+    const nextDraft = { ...draftRef.current, current_step: prevStep };
+    draftRef.current = nextDraft;
+    stepRef.current = prevStep;
     setDraft(nextDraft);
     setStep(prevStep);
     setStepError(null);
     scrollRef.current?.scrollTo({ y: 0, animated: false });
-    void persistDraftSilently(nextDraft);
-  }, [step, draft, handleSaveAndExit, persistDraftSilently]);
+    void persistDraftNow(nextDraft).catch(() => {
+      // Reflected in autosaveState
+    });
+  }, [step, handleSaveAndExit, persistDraftNow]);
 
   const handleNext = useCallback(async () => {
-    const error = validateApplicationStep(step, draft);
+    Keyboard.dismiss();
+    const error = validateApplicationStep(step, draftRef.current);
     if (error) {
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
       setStepError(error);
@@ -178,19 +332,26 @@ export default function AssistantApplicationFlow({
 
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     const nextStep = Math.min(TOTAL_STEPS - 1, step + 1);
-    const nextDraft = { ...draft, current_step: nextStep };
+    const nextDraft = { ...draftRef.current, current_step: nextStep };
+    draftRef.current = nextDraft;
+    stepRef.current = nextStep;
     setDraft(nextDraft);
     setStep(nextStep);
     setStepError(null);
     scrollRef.current?.scrollTo({ y: 0, animated: false });
-    void persistDraftSilently(nextDraft);
-  }, [step, draft, persistDraftSilently]);
+    void persistDraftNow(nextDraft).catch(() => {
+      // Reflected in autosaveState
+    });
+  }, [step, persistDraftNow]);
 
   const handleSubmit = useCallback(async () => {
-    const issue = validateApplicationForSubmit(draft);
+    Keyboard.dismiss();
+    const currentDraft = draftRef.current;
+    const issue = validateApplicationForSubmit(currentDraft);
     if (issue) {
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
       if (issue.step !== step) {
+        stepRef.current = issue.step;
         setStep(issue.step);
         scrollRef.current?.scrollTo({ y: 0, animated: false });
       }
@@ -198,14 +359,16 @@ export default function AssistantApplicationFlow({
       return;
     }
 
+    clearAutosaveTimer();
     setSubmitting(true);
     setStepError(null);
     try {
       const submitted = await submitAssistantApplication(
-        { ...draft, current_step: 3 },
+        { ...currentDraft, current_step: 3 },
         profileId,
         session,
       );
+      dirtyRef.current = false;
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       onSubmitted(submitted);
     } catch (error) {
@@ -213,19 +376,30 @@ export default function AssistantApplicationFlow({
       setStepError(
         error instanceof Error
           ? error.message
-          : 'Could not submit your application right now. Your draft is saved.',
+          : 'Could not submit your application right now. Please try again.',
       );
     } finally {
       setSubmitting(false);
     }
-  }, [draft, step, profileId, session, onSubmitted]);
+  }, [clearAutosaveTimer, step, profileId, session, onSubmitted]);
 
   const handleSearchAddress = useCallback(async () => {
+    const trimmed = addressQuery.trim();
+    Keyboard.dismiss();
+    if (trimmed.length < 2) {
+      setAddressResults([]);
+      setAddressSearched(true);
+      return;
+    }
     setAddressSearching(true);
-    setShowAddressResults(true);
+    setAddressSearched(false);
     try {
-      const results = await searchKoreaAddresses(addressQuery);
-      setAddressResults(results.length > 0 ? results : [...KOREA_DISTRICT_PRESETS.slice(0, 6)]);
+      const results = await searchKoreaAddresses(trimmed);
+      setAddressResults(results);
+      setAddressSearched(true);
+    } catch {
+      setAddressResults([]);
+      setAddressSearched(true);
     } finally {
       setAddressSearching(false);
     }
@@ -234,14 +408,17 @@ export default function AssistantApplicationFlow({
   const handleSelectAddress = useCallback(
     (suggestion: KoreaAddressSuggestion) => {
       void Haptics.selectionAsync();
+      Keyboard.dismiss();
       const approx = computeApproximateCenter(
         suggestion.lat,
         suggestion.lng,
-        `${session.userId}:${suggestion.publicAreaLabel}`,
-        draft.operating_radius_km,
+        suggestion.publicAreaLabel,
+        draftRef.current.operating_radius_km,
+        suggestion.city,
       );
       setAddressQuery(suggestion.fullAddress);
-      setShowAddressResults(false);
+      setAddressResults([]);
+      setAddressSearched(false);
       updateDraft({
         private_korean_address: suggestion.fullAddress,
         base_lat: suggestion.lat,
@@ -251,17 +428,17 @@ export default function AssistantApplicationFlow({
         public_area_label: suggestion.publicAreaLabel,
       });
     },
-    [draft.operating_radius_km, session.userId, updateDraft],
+    [updateDraft],
   );
 
   const handleSelectRadius = useCallback(
     (radiusKm: OperatingRadiusKm) => {
       void Haptics.selectionAsync();
-      if (draft.base_lat !== null && draft.base_lng !== null) {
+      if (draftRef.current.base_lat !== null && draftRef.current.base_lng !== null) {
         const approx = computeApproximateCenter(
-          draft.base_lat,
-          draft.base_lng,
-          `${session.userId}:${draft.public_area_label}`,
+          draftRef.current.base_lat,
+          draftRef.current.base_lng,
+          draftRef.current.public_area_label,
           radiusKm,
         );
         updateDraft({
@@ -273,17 +450,8 @@ export default function AssistantApplicationFlow({
         updateDraft({ operating_radius_km: radiusKm });
       }
     },
-    [draft.base_lat, draft.base_lng, draft.public_area_label, session.userId, updateDraft],
+    [updateDraft],
   );
-
-  const toggleLanguage = (lang: string) => {
-    void Haptics.selectionAsync();
-    const exists = draft.languages.includes(lang);
-    const next = exists
-      ? draft.languages.filter((item) => item !== lang)
-      : [...draft.languages, lang];
-    updateDraft({ languages: next });
-  };
 
   const toggleService = (serviceId: string) => {
     void Haptics.selectionAsync();
@@ -325,16 +493,9 @@ export default function AssistantApplicationFlow({
     updateSelectedService(serviceId, { meeting_modes: nextModes });
   };
 
-  // Auto-sync custom photo URL when entered
-  useEffect(() => {
-    const trimmed = customPhotoUrl.trim();
-    if (trimmed && /^https?:\/\//i.test(trimmed)) {
-      setDraft((prev) => (prev.avatar_url === trimmed ? prev : { ...prev, avatar_url: trimmed }));
-    }
-  }, [customPhotoUrl]);
-
   const bioWords = countBioWords(draft.bio);
   const bioOverLimit = bioWords > MAX_BIO_WORDS;
+  const hasUploadedHeadshot = isValidUploadedAvatarUrl(draft.avatar_url);
   const activeContactMeta =
     CONTACT_METHOD_OPTIONS.find((item) => item.id === draft.preferred_contact_method) ??
     CONTACT_METHOD_OPTIONS[0];
@@ -355,23 +516,39 @@ export default function AssistantApplicationFlow({
           accessibilityRole="button"
           accessibilityLabel={step === 0 ? 'Save and close' : 'Previous step'}
           onPress={() => void handleBack()}
-          disabled={savingDraft || submitting}
+          disabled={savingDraft || submitting || uploadingPhoto}
           style={({ pressed }) => [styles.iconBtn, pressed && styles.pressed]}
         >
           <ArrowLeft size={18} color={colors.navy} />
         </Pressable>
 
-        <View style={styles.dotsRow} accessibilityLabel={`Step ${step + 1} of ${TOTAL_STEPS}`}>
-          {Array.from({ length: TOTAL_STEPS }).map((_, idx) => (
-            <View
-              key={idx}
+        <View style={styles.centerProgress}>
+          <View style={styles.dotsRow} accessibilityLabel={`Step ${step + 1} of ${TOTAL_STEPS}`}>
+            {Array.from({ length: TOTAL_STEPS }).map((_, idx) => (
+              <View
+                key={idx}
+                style={[
+                  styles.dot,
+                  idx === step && styles.dotActive,
+                  idx < step && styles.dotDone,
+                ]}
+              />
+            ))}
+          </View>
+          {autosaveState !== 'idle' ? (
+            <Text
               style={[
-                styles.dot,
-                idx === step && styles.dotActive,
-                idx < step && styles.dotDone,
+                styles.autosaveLabel,
+                autosaveState === 'error' && styles.autosaveError,
               ]}
-            />
-          ))}
+            >
+              {autosaveState === 'saving'
+                ? 'Saving draft…'
+                : autosaveState === 'saved'
+                  ? 'Draft saved'
+                  : 'Autosave failed'}
+            </Text>
+          ) : null}
         </View>
 
         <Pressable
@@ -379,7 +556,7 @@ export default function AssistantApplicationFlow({
           accessibilityRole="button"
           accessibilityLabel="Save draft and exit"
           onPress={() => void handleSaveAndExit()}
-          disabled={savingDraft || submitting}
+          disabled={savingDraft || submitting || uploadingPhoto}
           style={({ pressed }) => [styles.saveExitBtn, pressed && styles.pressed]}
         >
           {savingDraft ? (
@@ -397,6 +574,7 @@ export default function AssistantApplicationFlow({
         ref={scrollRef}
         style={styles.scroll}
         contentContainerStyle={styles.content}
+        keyboardDismissMode="on-drag"
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
@@ -462,7 +640,7 @@ export default function AssistantApplicationFlow({
             <View style={styles.linksRow}>
               <Pressable
                 accessibilityRole="link"
-                onPress={() => void Linking.openURL(PRIVACY_URL)}
+                onPress={() => void Linking.openURL(LEGAL_URLS.privacy)}
                 style={({ pressed }) => [styles.linkPill, pressed && styles.pressed]}
               >
                 <Text style={styles.linkText}>Privacy Policy</Text>
@@ -470,7 +648,7 @@ export default function AssistantApplicationFlow({
               </Pressable>
               <Pressable
                 accessibilityRole="link"
-                onPress={() => void Linking.openURL(TERMS_URL)}
+                onPress={() => void Linking.openURL(LEGAL_URLS.terms)}
                 style={({ pressed }) => [styles.linkPill, pressed && styles.pressed]}
               >
                 <Text style={styles.linkText}>Terms of Service</Text>
@@ -535,73 +713,79 @@ export default function AssistantApplicationFlow({
                 style={styles.input}
               />
 
-              <Text style={styles.fieldLabel}>Profile headshot</Text>
-              <View style={styles.avatarRow}>
-                {AVATAR_PRESETS.map((preset) => {
-                  const selected = draft.avatar_url === preset.value;
-                  return (
-                    <Pressable
-                      key={preset.id}
-                      accessibilityRole="radio"
-                      accessibilityState={{ selected }}
-                      onPress={() => {
-                        void Haptics.selectionAsync();
-                        setCustomPhotoUrl('');
-                        updateDraft({ avatar_url: preset.value });
-                      }}
-                      style={({ pressed }) => [
-                        styles.avatarOption,
-                        selected && styles.avatarOptionSelected,
-                        pressed && styles.pressed,
-                      ]}
-                    >
-                      <Image
-                        source={PRESET_IMAGES[preset.value]}
-                        style={[styles.avatarThumb, { backgroundColor: preset.bg }]}
-                      />
-                      <Text style={styles.avatarLabel}>{preset.label}</Text>
-                    </Pressable>
-                  );
-                })}
+              <View style={styles.labelRow}>
+                <Text style={styles.fieldLabel}>Profile headshot *</Text>
+                <Text style={styles.requiredHint}>Required</Text>
               </View>
-              <TextInput
-                value={customPhotoUrl}
-                onChangeText={setCustomPhotoUrl}
-                placeholder="Or paste a headshot photo URL (https://...)"
-                placeholderTextColor={colors.muted}
-                autoCapitalize="none"
-                autoCorrect={false}
-                style={styles.input}
-              />
+              <Text style={styles.fieldHint}>
+                Upload a clear front-facing photo of yourself (JPG, PNG, or WebP, max 5 MB). Shown on
+                your public Assistant card after approval.
+              </Text>
+              <View style={styles.headshotRow}>
+                {hasUploadedHeadshot ? (
+                  <Image
+                    testID="assistant-headshot-preview"
+                    source={{ uri: draft.avatar_url }}
+                    style={styles.headshotPreview}
+                    accessibilityLabel="Uploaded headshot preview"
+                  />
+                ) : (
+                  <View style={styles.headshotPlaceholder}>
+                    <Camera size={24} color={colors.blue} />
+                  </View>
+                )}
+                <View style={styles.flex1}>
+                  <Pressable
+                    testID="assistant-headshot-upload-btn"
+                    accessibilityRole="button"
+                    accessibilityLabel={hasUploadedHeadshot ? 'Replace headshot photo' : 'Upload headshot photo'}
+                    disabled={uploadingPhoto || submitting}
+                    onPress={() => void handlePickHeadshot()}
+                    style={({ pressed }) => [
+                      styles.uploadBtn,
+                      uploadingPhoto && styles.uploadBtnDisabled,
+                      pressed && !uploadingPhoto && styles.pressed,
+                    ]}
+                  >
+                    {uploadingPhoto ? (
+                      <>
+                        <ActivityIndicator size="small" color={colors.white} />
+                        <Text style={styles.uploadBtnText}>Uploading…</Text>
+                      </>
+                    ) : (
+                      <>
+                        <Upload size={15} color={colors.white} strokeWidth={2.2} />
+                        <Text style={styles.uploadBtnText}>
+                          {hasUploadedHeadshot ? 'Replace photo' : 'Upload headshot'}
+                        </Text>
+                      </>
+                    )}
+                  </Pressable>
+                  <Text style={styles.headshotStatus}>
+                    {hasUploadedHeadshot
+                      ? 'Headshot uploaded and saved to your draft.'
+                      : 'No photo uploaded yet.'}
+                  </Text>
+                </View>
+              </View>
+              {photoError ? <Text style={styles.inlineError}>{photoError}</Text> : null}
             </View>
 
             <View style={styles.card}>
-              <Text style={styles.fieldLabel}>Nationality</Text>
-              <View style={styles.chipGrid}>
-                {NATIONALITY_OPTIONS.map((option) => {
-                  const selected = draft.nationality === option;
-                  return (
-                    <Pressable
-                      key={option}
-                      accessibilityRole="radio"
-                      accessibilityState={{ selected }}
-                      onPress={() => {
-                        void Haptics.selectionAsync();
-                        updateDraft({ nationality: option });
-                      }}
-                      style={({ pressed }) => [
-                        styles.chip,
-                        selected && styles.chipSelected,
-                        pressed && styles.pressed,
-                      ]}
-                    >
-                      <Text style={[styles.chipText, selected && styles.chipTextSelected]}>
-                        {option}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
+              <Text style={styles.fieldLabel}>Nationalities (select one or more)</Text>
+              <Text style={styles.fieldHint}>
+                Search and select all nationalities you hold, including South Korea.
+              </Text>
+              <CountryMultiSelector
+                selected={draft.nationalities}
+                onChange={(next) =>
+                  updateDraft({
+                    nationalities: next,
+                    nationality: next.join(', '),
+                  })
+                }
+                testIdPrefix="assistant-nationality"
+              />
 
               <View style={styles.divider} />
 
@@ -609,29 +793,11 @@ export default function AssistantApplicationFlow({
               <Text style={styles.fieldHint}>
                 Only select languages you can confidently use during appointments and paperwork.
               </Text>
-              <View style={styles.chipGrid}>
-                {LANGUAGE_OPTIONS.map((option) => {
-                  const selected = draft.languages.includes(option);
-                  return (
-                    <Pressable
-                      key={option}
-                      accessibilityRole="checkbox"
-                      accessibilityState={{ checked: selected }}
-                      onPress={() => toggleLanguage(option)}
-                      style={({ pressed }) => [
-                        styles.chip,
-                        selected && styles.chipSelected,
-                        pressed && styles.pressed,
-                      ]}
-                    >
-                      {selected ? <Check size={13} color={colors.white} strokeWidth={2.5} /> : null}
-                      <Text style={[styles.chipText, selected && styles.chipTextSelected]}>
-                        {option}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
+              <LanguageMultiSelector
+                selected={draft.languages}
+                onChange={(next) => updateDraft({ languages: next })}
+                testIdPrefix="assistant-language"
+              />
             </View>
 
             <View style={styles.card}>
@@ -670,10 +836,12 @@ export default function AssistantApplicationFlow({
                   value={addressQuery}
                   onChangeText={(text) => {
                     setAddressQuery(text);
-                    if (!showAddressResults) setShowAddressResults(true);
+                    setAddressSearched(false);
+                    if (!text.trim()) setAddressResults([]);
                   }}
                   onSubmitEditing={() => void handleSearchAddress()}
-                  placeholder="Search Korean address or district (e.g. Nam-gu, Busan)"
+                  returnKeyType="search"
+                  placeholder="Search Korean address or district (e.g. Suyeong-gu, Busan)"
                   placeholderTextColor={colors.muted}
                   style={[styles.input, styles.flex1]}
                 />
@@ -701,12 +869,9 @@ export default function AssistantApplicationFlow({
                 </View>
               ) : null}
 
-              {showAddressResults || (!draft.base_lat && addressResults.length === 0) ? (
+              {addressResults.length > 0 ? (
                 <View style={styles.suggestionsList}>
-                  {(addressResults.length > 0
-                    ? addressResults
-                    : KOREA_DISTRICT_PRESETS.slice(0, 5)
-                  ).map((item) => (
+                  {addressResults.map((item) => (
                     <Pressable
                       key={item.id}
                       accessibilityRole="button"
@@ -715,7 +880,10 @@ export default function AssistantApplicationFlow({
                     >
                       <MapPin size={14} color={colors.blue} />
                       <View style={styles.flex1}>
-                        <Text style={styles.suggestionPrimary}>{item.publicAreaLabel}</Text>
+                        <Text style={styles.suggestionPrimary}>
+                          {item.publicAreaLabel}
+                          {item.source === 'preset' ? ' · District center' : ''}
+                        </Text>
                         <Text style={styles.suggestionSecondary} numberOfLines={1}>
                           {item.fullAddress}
                         </Text>
@@ -723,6 +891,11 @@ export default function AssistantApplicationFlow({
                     </Pressable>
                   ))}
                 </View>
+              ) : addressSearched && !addressSearching ? (
+                <Text style={styles.fieldHint}>
+                  No matching Korean address found for “{addressQuery.trim()}”. Try a road name,
+                  neighborhood, or district (e.g. Nam-gu, Busan).
+                </Text>
               ) : null}
 
               <View style={styles.divider} />
@@ -1081,6 +1254,18 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  centerProgress: {
+    alignItems: 'center',
+    gap: 3,
+  },
+  autosaveLabel: {
+    fontFamily: 'Manrope_600SemiBold',
+    fontSize: 10,
+    color: colors.muted,
+  },
+  autosaveError: {
+    color: '#B91C1C',
+  },
   dotsRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1330,33 +1515,64 @@ const styles = StyleSheet.create({
     fontSize: 11,
     color: colors.blue,
   },
-  avatarRow: {
+  requiredHint: {
+    fontFamily: 'Manrope_700Bold',
+    fontSize: 11,
+    color: colors.blue,
+  },
+  headshotRow: {
     flexDirection: 'row',
-    gap: 10,
-  },
-  avatarOption: {
-    flex: 1,
     alignItems: 'center',
-    gap: 6,
-    padding: 8,
-    borderRadius: 14,
-    borderWidth: 1.5,
-    borderColor: colors.line,
-    backgroundColor: colors.cream,
+    gap: 14,
   },
-  avatarOptionSelected: {
+  headshotPreview: {
+    width: 72,
+    height: 72,
+    borderRadius: 36,
+    borderWidth: 2,
     borderColor: colors.blue,
     backgroundColor: colors.pale,
   },
-  avatarThumb: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
+  headshotPlaceholder: {
+    width: 72,
+    height: 72,
+    borderRadius: 36,
+    borderWidth: 1.5,
+    borderStyle: 'dashed',
+    borderColor: '#9BB5F5',
+    backgroundColor: colors.pale,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  avatarLabel: {
-    fontFamily: 'Manrope_600SemiBold',
+  uploadBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+    minHeight: 42,
+    paddingHorizontal: 14,
+    borderRadius: 12,
+    backgroundColor: colors.blue,
+    alignSelf: 'flex-start',
+  },
+  uploadBtnDisabled: {
+    opacity: 0.65,
+  },
+  uploadBtnText: {
+    fontFamily: 'Manrope_700Bold',
+    fontSize: 13,
+    color: colors.white,
+  },
+  headshotStatus: {
+    fontFamily: 'Manrope_500Medium',
     fontSize: 11,
-    color: colors.navy,
+    color: colors.muted,
+    marginTop: 5,
+  },
+  inlineError: {
+    fontFamily: 'Manrope_600SemiBold',
+    fontSize: 12,
+    color: '#B91C1C',
   },
   chipGrid: {
     flexDirection: 'row',

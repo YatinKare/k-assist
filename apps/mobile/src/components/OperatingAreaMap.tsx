@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { createElement, useEffect, useMemo, useState } from 'react';
 import { Platform, StyleSheet, Text, View } from 'react-native';
 import { MapPin, ShieldCheck } from 'lucide-react-native';
 import Svg, { Circle } from 'react-native-svg';
@@ -37,12 +37,33 @@ export default function OperatingAreaMap({
 }: OperatingAreaMapProps) {
   const [mapFailed, setMapFailed] = useState(false);
 
+  useEffect(() => {
+    setMapFailed(false);
+  }, [lat, lng, radiusKm]);
+
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+    const handleMessage = (event: MessageEvent) => {
+      if (typeof event.data !== 'string') return;
+      try {
+        const parsed = JSON.parse(event.data) as { type?: string };
+        if (parsed.type === 'map_error') {
+          setMapFailed(true);
+        }
+      } catch {
+        // Ignore unrelated window messages
+      }
+    };
+    window.addEventListener('message', handleMessage);
+    return () => window.removeEventListener('message', handleMessage);
+  }, []);
+
   const html = useMemo(
     () => buildOperatingAreaLeafletHtml({ lat, lng, radiusKm, label }),
     [lat, lng, radiusKm, label],
   );
 
-  const showFallback = mapFailed || Platform.OS === 'web';
+  const showFallback = mapFailed;
 
   return (
     <View testID={testID} style={styles.wrapper}>
@@ -70,8 +91,24 @@ export default function OperatingAreaMap({
             </Svg>
             <View style={styles.fallbackCenterLabel}>
               <Text style={styles.fallbackAreaText}>{label}</Text>
-              <Text style={styles.fallbackRadiusText}>~{radiusKm} km zone</Text>
+              <Text style={styles.fallbackRadiusText}>~{radiusKm} km zone · Map preview unavailable</Text>
             </View>
+          </View>
+        ) : Platform.OS === 'web' ? (
+          <View style={styles.webviewWrap} pointerEvents="none">
+            {createElement('iframe', {
+              key: `${lat.toFixed(4)}-${lng.toFixed(4)}-${radiusKm}`,
+              title: `Approximate operating area around ${label}`,
+              srcDoc: html,
+              style: {
+                width: '100%',
+                height: '100%',
+                border: '0',
+                display: 'block',
+                pointerEvents: 'none',
+              },
+              onError: () => setMapFailed(true),
+            })}
           </View>
         ) : (
           <View style={styles.webviewWrap} pointerEvents="none">

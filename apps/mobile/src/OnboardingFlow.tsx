@@ -26,8 +26,8 @@ import {
   Users,
 } from 'lucide-react-native';
 import { colors } from './data';
+import { CountryMultiSelector, LanguageMultiSelector } from './components/PreferenceSelectors';
 import { LiquidGlassGroup, LiquidGlassSurface } from './lib/liquidGlass';
-import { LANGUAGE_OPTIONS, NATIONALITY_OPTIONS } from './lib/onboarding';
 import { useReducedMotion } from './useReducedMotion';
 
 export type OnboardingRoleChoice = 'seeker' | 'helper';
@@ -202,6 +202,8 @@ export default function OnboardingFlow({
           styles.content,
           isRoleStep && styles.roleContentCentered,
         ]}
+        keyboardDismissMode="on-drag"
+        keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
         <Animated.View
@@ -347,33 +349,12 @@ export default function OnboardingFlow({
                     <Text style={styles.pickerCount}>{nationalities.length} selected</Text>
                   ) : null}
                 </View>
-                <View style={styles.chipGrid}>
-                  {NATIONALITY_OPTIONS.map((option) => {
-                    const selected = nationalities.includes(option);
-                    return (
-                      <Pressable
-                        key={option}
-                        testID={`onboarding-nationality-${option}`}
-                        accessibilityRole="checkbox"
-                        accessibilityState={{ checked: selected }}
-                        onPress={() => {
-                          void Haptics.selectionAsync();
-                          setNationalities((prev) => toggleItem(prev, option));
-                        }}
-                        style={({ pressed }) => [
-                          styles.chip,
-                          selected && styles.chipSelected,
-                          pressed && styles.pressed,
-                        ]}
-                      >
-                        {selected ? <Check size={14} color={colors.white} strokeWidth={2.5} /> : null}
-                        <Text style={[styles.chipText, selected && styles.chipTextSelected]}>
-                          {option}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                </View>
+                <CountryMultiSelector
+                  selected={nationalities}
+                  onChange={setNationalities}
+                  testIdPrefix="onboarding-nationality"
+                  chipSurface="glass"
+                />
               </View>
 
               <View style={styles.pickerSection}>
@@ -384,33 +365,12 @@ export default function OnboardingFlow({
                     <Text style={styles.pickerCount}>{languages.length} selected</Text>
                   ) : null}
                 </View>
-                <View style={styles.chipGrid}>
-                  {LANGUAGE_OPTIONS.map((option) => {
-                    const selected = languages.includes(option);
-                    return (
-                      <Pressable
-                        key={option}
-                        testID={`onboarding-language-${option}`}
-                        accessibilityRole="checkbox"
-                        accessibilityState={{ checked: selected }}
-                        onPress={() => {
-                          void Haptics.selectionAsync();
-                          setLanguages((prev) => toggleItem(prev, option));
-                        }}
-                        style={({ pressed }) => [
-                          styles.chip,
-                          selected && styles.chipSelected,
-                          pressed && styles.pressed,
-                        ]}
-                      >
-                        {selected ? <Check size={14} color={colors.white} strokeWidth={2.5} /> : null}
-                        <Text style={[styles.chipText, selected && styles.chipTextSelected]}>
-                          {option}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                </View>
+                <LanguageMultiSelector
+                  selected={languages}
+                  onChange={setLanguages}
+                  testIdPrefix="onboarding-language"
+                  chipSurface="glass"
+                />
               </View>
             </View>
           ) : (

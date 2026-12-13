@@ -13,6 +13,7 @@ export type KoreaAddressSuggestion = {
 };
 
 export const KOREA_DISTRICT_PRESETS: readonly KoreaAddressSuggestion[] = [
+  // Busan (all 16 gu/gun)
   {
     id: 'preset-busan-nam',
     fullAddress: 'Nam-gu, Busan, South Korea',
@@ -77,6 +78,88 @@ export const KOREA_DISTRICT_PRESETS: readonly KoreaAddressSuggestion[] = [
     source: 'preset',
   },
   {
+    id: 'preset-busan-seo',
+    fullAddress: 'Seo-gu, Busan, South Korea',
+    publicAreaLabel: 'Seo-gu, Busan',
+    city: 'Busan',
+    lat: 35.0979,
+    lng: 129.0242,
+    source: 'preset',
+  },
+  {
+    id: 'preset-busan-dong',
+    fullAddress: 'Dong-gu, Busan, South Korea',
+    publicAreaLabel: 'Dong-gu, Busan',
+    city: 'Busan',
+    lat: 35.1293,
+    lng: 129.0454,
+    source: 'preset',
+  },
+  {
+    id: 'preset-busan-yeongdo',
+    fullAddress: 'Yeongdo-gu, Busan, South Korea',
+    publicAreaLabel: 'Yeongdo-gu, Busan',
+    city: 'Busan',
+    lat: 35.0912,
+    lng: 129.0679,
+    source: 'preset',
+  },
+  {
+    id: 'preset-busan-yeonje',
+    fullAddress: 'Yeonje-gu, Busan, South Korea',
+    publicAreaLabel: 'Yeonje-gu, Busan',
+    city: 'Busan',
+    lat: 35.1762,
+    lng: 129.0798,
+    source: 'preset',
+  },
+  {
+    id: 'preset-busan-buk',
+    fullAddress: 'Buk-gu, Busan, South Korea',
+    publicAreaLabel: 'Buk-gu, Busan',
+    city: 'Busan',
+    lat: 35.1972,
+    lng: 128.9901,
+    source: 'preset',
+  },
+  {
+    id: 'preset-busan-sasang',
+    fullAddress: 'Sasang-gu, Busan, South Korea',
+    publicAreaLabel: 'Sasang-gu, Busan',
+    city: 'Busan',
+    lat: 35.1526,
+    lng: 128.9912,
+    source: 'preset',
+  },
+  {
+    id: 'preset-busan-saha',
+    fullAddress: 'Saha-gu, Busan, South Korea',
+    publicAreaLabel: 'Saha-gu, Busan',
+    city: 'Busan',
+    lat: 35.1045,
+    lng: 128.9748,
+    source: 'preset',
+  },
+  {
+    id: 'preset-busan-gangseo',
+    fullAddress: 'Gangseo-gu, Busan, South Korea',
+    publicAreaLabel: 'Gangseo-gu, Busan',
+    city: 'Busan',
+    lat: 35.2122,
+    lng: 128.9806,
+    source: 'preset',
+  },
+  {
+    id: 'preset-busan-gijang',
+    fullAddress: 'Gijang-gun, Busan, South Korea',
+    publicAreaLabel: 'Gijang-gun, Busan',
+    city: 'Busan',
+    lat: 35.2446,
+    lng: 129.2223,
+    source: 'preset',
+  },
+  // Seoul major districts
+  {
     id: 'preset-seoul-gangnam',
     fullAddress: 'Gangnam-gu, Seoul, South Korea',
     publicAreaLabel: 'Gangnam-gu, Seoul',
@@ -103,6 +186,43 @@ export const KOREA_DISTRICT_PRESETS: readonly KoreaAddressSuggestion[] = [
     lng: 126.9905,
     source: 'preset',
   },
+  {
+    id: 'preset-seoul-jongno',
+    fullAddress: 'Jongno-gu, Seoul, South Korea',
+    publicAreaLabel: 'Jongno-gu, Seoul',
+    city: 'Seoul',
+    lat: 37.573,
+    lng: 126.9794,
+    source: 'preset',
+  },
+  {
+    id: 'preset-seoul-songpa',
+    fullAddress: 'Songpa-gu, Seoul, South Korea',
+    publicAreaLabel: 'Songpa-gu, Seoul',
+    city: 'Seoul',
+    lat: 37.5145,
+    lng: 127.1059,
+    source: 'preset',
+  },
+  {
+    id: 'preset-seoul-seocho',
+    fullAddress: 'Seocho-gu, Seoul, South Korea',
+    publicAreaLabel: 'Seocho-gu, Seoul',
+    city: 'Seoul',
+    lat: 37.4837,
+    lng: 127.0324,
+    source: 'preset',
+  },
+  {
+    id: 'preset-seoul-seodaemun',
+    fullAddress: 'Seodaemun-gu, Seoul, South Korea',
+    publicAreaLabel: 'Seodaemun-gu, Seoul',
+    city: 'Seoul',
+    lat: 37.5791,
+    lng: 126.9368,
+    source: 'preset',
+  },
+  // Other major Korean cities
   {
     id: 'preset-incheon-yeonsu',
     fullAddress: 'Yeonsu-gu, Incheon, South Korea',
@@ -131,6 +251,24 @@ export const KOREA_DISTRICT_PRESETS: readonly KoreaAddressSuggestion[] = [
     source: 'preset',
   },
   {
+    id: 'preset-gwangju-seo',
+    fullAddress: 'Seo-gu, Gwangju, South Korea',
+    publicAreaLabel: 'Seo-gu, Gwangju',
+    city: 'Gwangju',
+    lat: 35.152,
+    lng: 126.8895,
+    source: 'preset',
+  },
+  {
+    id: 'preset-ulsan-nam',
+    fullAddress: 'Nam-gu, Ulsan, South Korea',
+    publicAreaLabel: 'Nam-gu, Ulsan',
+    city: 'Ulsan',
+    lat: 35.544,
+    lng: 129.33,
+    source: 'preset',
+  },
+  {
     id: 'preset-jeju-si',
     fullAddress: 'Jeju-si, Jeju-do, South Korea',
     publicAreaLabel: 'Jeju-si, Jeju',
@@ -145,43 +283,73 @@ export function isValidOperatingRadiusKm(value: unknown): value is OperatingRadi
   return typeof value === 'number' && (OPERATING_RADII_KM as readonly number[]).includes(value);
 }
 
-function fnv1aHash(input: string): number {
-  let hash = 2166136261;
-  for (let i = 0; i < input.length; i += 1) {
-    hash ^= input.charCodeAt(i);
-    hash = Math.imul(hash, 16777619);
+const COARSE_GRID_STEP_DEG = 0.032; // ~3.5 km lat x ~2.9 km lng non-invertible public grid cell
+
+function normalizeAreaToken(text: string): string {
+  return text.trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+function findMatchingDistrictCenter(
+  areaHint?: string | null,
+  cityHint?: string | null,
+): { lat: number; lng: number } | null {
+  const normalizedArea = normalizeAreaToken(areaHint ?? '');
+  const normalizedCity = normalizeAreaToken(cityHint ?? '');
+  if (!normalizedArea && !normalizedCity) return null;
+
+  // Prefer exact "District, City" match first
+  for (const preset of KOREA_DISTRICT_PRESETS) {
+    const presetLabel = normalizeAreaToken(preset.publicAreaLabel);
+    if (normalizedArea && (normalizedArea === presetLabel || normalizedArea.includes(presetLabel))) {
+      return { lat: preset.lat, lng: preset.lng };
+    }
   }
-  return hash >>> 0;
+
+  // Next match district token + city token (e.g. "Haeundae" + "Busan")
+  for (const preset of KOREA_DISTRICT_PRESETS) {
+    const [districtPart] = preset.publicAreaLabel.split(',');
+    const districtNorm = normalizeAreaToken(districtPart ?? '');
+    const cityNorm = normalizeAreaToken(preset.city);
+    const cityMatches =
+      (normalizedCity && normalizedCity.includes(cityNorm)) ||
+      (normalizedArea && normalizedArea.includes(cityNorm));
+    if (districtNorm && normalizedArea.includes(districtNorm) && cityMatches) {
+      return { lat: preset.lat, lng: preset.lng };
+    }
+  }
+
+  return null;
 }
 
 /**
- * Computes a deterministic privacy-preserving center offset away from an exact
- * home coordinate so the exact address is never placed at the circle center or
- * exposed publicly. Offset stays within 0.6–1.5 km (and <= 35% of radius).
+ * Resolves a safe, non-reversible public approximate center that is completely
+ * independent of an assistant's exact residential address:
+ * 1. Uses the official district center when the district matches a known Korean district.
+ * 2. Otherwise snaps to a coarse ~3.5 km public grid cell center (many-to-one, non-invertible).
  */
 export function computeApproximateCenter(
   lat: number,
   lng: number,
-  seed: string,
-  radiusKm: OperatingRadiusKm = 10,
+  areaLabelOrSeed?: string,
+  _radiusKm: OperatingRadiusKm = 10,
+  cityHint?: string,
 ): { lat: number; lng: number } {
-  const normalizedSeed = seed.trim() || `${lat.toFixed(3)},${lng.toFixed(3)}`;
-  const angleHash = fnv1aHash(`angle:${normalizedSeed}`);
-  const distHash = fnv1aHash(`dist:${normalizedSeed}`);
+  const cleanedHint = (areaLabelOrSeed ?? '').includes(':')
+    ? (areaLabelOrSeed ?? '').split(':').slice(1).join(':').trim()
+    : (areaLabelOrSeed ?? '').trim();
 
-  const angleRad = ((angleHash % 36000) / 36000) * Math.PI * 2;
-  const minOffsetKm = Math.min(0.65, radiusKm * 0.2);
-  const maxOffsetKm = Math.min(1.5, radiusKm * 0.35);
-  const ratio = (distHash % 10000) / 10000;
-  const offsetKm = minOffsetKm + ratio * Math.max(0.1, maxOffsetKm - minOffsetKm);
+  const matchedDistrict = findMatchingDistrictCenter(cleanedHint, cityHint);
+  if (matchedDistrict) {
+    return matchedDistrict;
+  }
 
-  const deltaLat = (offsetKm * Math.cos(angleRad)) / 111.32;
-  const cosLat = Math.max(0.2, Math.cos((lat * Math.PI) / 180));
-  const deltaLng = (offsetKm * Math.sin(angleRad)) / (111.32 * cosLat);
+  // Non-invertible coarse grid cell center (~3.5 km grid)
+  const cellLat = Math.floor(lat / COARSE_GRID_STEP_DEG) * COARSE_GRID_STEP_DEG + COARSE_GRID_STEP_DEG / 2;
+  const cellLng = Math.floor(lng / COARSE_GRID_STEP_DEG) * COARSE_GRID_STEP_DEG + COARSE_GRID_STEP_DEG / 2;
 
   return {
-    lat: Number((lat + deltaLat).toFixed(4)),
-    lng: Number((lng + deltaLng).toFixed(4)),
+    lat: Number(cellLat.toFixed(4)),
+    lng: Number(cellLng.toFixed(4)),
   };
 }
 
@@ -279,14 +447,16 @@ export function extractPublicAreaLabel(
 export function searchKoreaDistrictPresets(query: string): KoreaAddressSuggestion[] {
   const normalized = query.trim().toLowerCase();
   if (!normalized) {
-    return KOREA_DISTRICT_PRESETS.slice(0, 6);
+    return [];
   }
-  return KOREA_DISTRICT_PRESETS.filter(
-    (item) =>
-      item.publicAreaLabel.toLowerCase().includes(normalized) ||
-      item.fullAddress.toLowerCase().includes(normalized) ||
-      item.city.toLowerCase().includes(normalized),
-  );
+  const tokens = normalized.split(/[\s,]+/).filter((token) => token.length >= 2);
+  if (tokens.length === 0) {
+    return [];
+  }
+  return KOREA_DISTRICT_PRESETS.filter((item) => {
+    const haystack = `${item.publicAreaLabel} ${item.fullAddress} ${item.city}`.toLowerCase();
+    return tokens.every((token) => haystack.includes(token));
+  });
 }
 
 function isInSouthKoreaBounds(lat: number, lng: number): boolean {
@@ -299,7 +469,7 @@ export async function searchKoreaAddresses(
 ): Promise<KoreaAddressSuggestion[]> {
   const query = rawQuery.trim();
   if (query.length < 2) {
-    return searchKoreaDistrictPresets(query);
+    return [];
   }
 
   const fetchFn = options?.fetchImpl ?? fetch;
@@ -340,7 +510,7 @@ export async function searchKoreaAddresses(
       }
     }
   } catch {
-    // Fall through to Photon / presets
+    // Fall through to Photon / matching district presets
   }
 
   // 2. Secondary: Komoot Photon (open-source OSM geocoder)
@@ -388,28 +558,42 @@ export async function searchKoreaAddresses(
       }
     }
   } catch {
-    // Fall through to offline district presets
+    // Fall through to matching Korean district presets only
   }
 
-  // 3. Safe offline/rate-limit fallback: Korean district presets
+  // 3. Only return presets that actually match the user's query (never unrelated districts)
   return searchKoreaDistrictPresets(query);
+}
+
+const DEFAULT_TILE_URL_TEMPLATE =
+  'https://kassist-admin.yatinkare.com/tiles/voyager/{z}/{x}/{y}{r}.png';
+
+export function getBasemapTileUrlTemplate(): string {
+  const configured = process.env.EXPO_PUBLIC_MAP_TILE_URL_TEMPLATE?.trim();
+  if (configured && /^https:\/\//i.test(configured)) {
+    return configured;
+  }
+  return DEFAULT_TILE_URL_TEMPLATE;
 }
 
 /**
  * Generates self-contained HTML for Leaflet (open-source map renderer) inside
- * react-native-webview. Renders a non-interactive approximate operating-area
- * blue circle (Facebook Marketplace style — no center pin, never exposing exact
- * home location).
+ * react-native-webview (or iframe on web). Renders a non-interactive approximate
+ * operating-area blue circle (Facebook Marketplace style — no center pin, never
+ * exposing exact home location), backed by our server-proxied CARTO Voyager
+ * tiles with clean OSM fallback and error reporting.
  */
 export function buildOperatingAreaLeafletHtml(params: {
   lat: number;
   lng: number;
   radiusKm: OperatingRadiusKm;
   label?: string;
+  tileUrlTemplate?: string;
 }): string {
   const safeLat = Number.isFinite(params.lat) ? params.lat : 35.1587;
   const safeLng = Number.isFinite(params.lng) ? params.lng : 129.1003;
   const safeRadiusMeters = Math.round(params.radiusKm * 1000);
+  const tileUrl = JSON.stringify(params.tileUrlTemplate || getBasemapTileUrlTemplate());
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -444,9 +628,15 @@ export function buildOperatingAreaLeafletHtml(params: {
   <div id="map"></div>
   <script>
     function postStatus(type) {
+      var payload = JSON.stringify({ type: type });
       try {
         if (window.ReactNativeWebView && window.ReactNativeWebView.postMessage) {
-          window.ReactNativeWebView.postMessage(JSON.stringify({ type: type }));
+          window.ReactNativeWebView.postMessage(payload);
+        }
+      } catch (e) {}
+      try {
+        if (window.parent && window.parent !== window && window.parent.postMessage) {
+          window.parent.postMessage(payload, '*');
         }
       } catch (e) {}
     }
@@ -469,19 +659,29 @@ export function buildOperatingAreaLeafletHtml(params: {
           tap: false,
           attributionControl: true
         });
-        var tileErrors = 0;
-        var tiles = L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
+        var primaryErrors = 0;
+        var fallbackAdded = false;
+        var fallbackErrors = 0;
+        var tiles = L.tileLayer(${tileUrl}, {
           maxZoom: 18,
-          subdomains: 'abcd',
           attribution: '&copy; OpenStreetMap &copy; CARTO'
         });
         tiles.on('tileerror', function () {
-          tileErrors += 1;
-          if (tileErrors === 4) {
-            L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+          primaryErrors += 1;
+          if (!fallbackAdded && primaryErrors >= 3) {
+            fallbackAdded = true;
+            map.removeLayer(tiles);
+            var osm = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
               maxZoom: 18,
               attribution: '&copy; OpenStreetMap'
-            }).addTo(map);
+            });
+            osm.on('tileerror', function () {
+              fallbackErrors += 1;
+              if (fallbackErrors >= 4) {
+                postStatus('map_error');
+              }
+            });
+            osm.addTo(map);
           }
         });
         tiles.addTo(map);

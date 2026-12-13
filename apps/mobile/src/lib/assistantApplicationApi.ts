@@ -3,7 +3,9 @@ import type { Json } from '../types/database.types';
 import {
   clampStep,
   createEmptyApplicationDraft,
+  isValidUploadedAvatarUrl,
   normalizeAssistantStatus,
+  normalizeNationalityList,
   validateApplicationForSubmit,
   type ApplicationMeetingMode,
   type ApplicationStatus,
@@ -20,6 +22,16 @@ import { getSupabaseClient, type BookingSession } from './supabase';
 export * from './assistantApplicationValidation';
 
 const DRAFT_STORAGE_PREFIX = 'k-assist.assistant_application_draft.';
+const AVATAR_BUCKET = 'assistant-avatars';
+const MAX_AVATAR_BYTES = 5 * 1024 * 1024;
+const ALLOWED_AVATAR_MIME_TYPES = new Set([
+  'image/jpeg',
+  'image/jpg',
+  'image/png',
+  'image/webp',
+  'image/heic',
+  'image/heif',
+]);
 
 export type AssistantProfileSnapshot = {
   id: string;
@@ -30,6 +42,7 @@ export type AssistantProfileSnapshot = {
   tagline: string;
   bio: string;
   country: string;
+  nationalities: string[];
   city: string;
   area: string;
   languages: string[];
@@ -66,6 +79,7 @@ export type CompleteAssistantSetupPayload = {
   tagline: string;
   bio: string;
   country: string;
+  nationalities?: string[];
   city: string;
   area: string;
   languages: string[];
@@ -215,6 +229,11 @@ function mapApplicationRow(row: Record<string, unknown>): AssistantApplicationDr
   const base = createEmptyApplicationDraft();
   const radius = isValidOperatingRadiusKm(row.operating_radius_km) ? row.operating_radius_km : 10;
   const parsedAvail = parseWeeklyAvailability(row.weekly_availability);
+  const rawAvatar = typeof row.avatar_url === 'string' ? row.avatar_url.trim() : '';
+  const nationalities = normalizeNationalityList(
+    Array.isArray(row.nationalities) ? (row.nationalities as string[]) : undefined,
+    typeof row.nationality === 'string' ? row.nationality : undefined,
+  );
 
   return {
     ...base,
@@ -223,8 +242,9 @@ function mapApplicationRow(row: Record<string, unknown>): AssistantApplicationDr
     consent_accepted: Boolean(row.consent_accepted),
     consent_accepted_at: typeof row.consent_accepted_at === 'string' ? row.consent_accepted_at : null,
     full_name: typeof row.full_name === 'string' ? row.full_name : '',
-    avatar_url: typeof row.avatar_url === 'string' && row.avatar_url ? row.avatar_url : base.avatar_url,
-    nationality: typeof row.nationality === 'string' ? row.nationality : '',
+    avatar_url: isValidUploadedAvatarUrl(rawAvatar) ? rawAvatar : '',
+    nationality: nationalities.join(', '),
+    nationalities,
     contact_email: typeof row.contact_email === 'string' ? row.contact_email : '',
     languages: Array.isArray(row.languages)
       ? row.languages.filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
@@ -256,6 +276,28 @@ function mapApplicationRow(row: Record<string, unknown>): AssistantApplicationDr
   };
 }
 
+/**
+ * Strips private bank, exact Korean address, and private contact fields before
+ * storing draft resume state in plaintext AsyncStorage. Private fields are
+ * persisted only in authenticated Supabase rows protected by owner-only RLS.
+ */
+export function sanitizeDraftForLocalCache(
+  draft: AssistantApplicationDraft,
+): AssistantApplicationDraft {
+  return {
+    ...draft,
+    contact_email: '',
+    private_korean_address: '',
+    base_lat: null,
+    base_lng: null,
+    preferred_contact_handle: '',
+    payout_bank_name: '',
+    payout_account_holder: '',
+    payout_account_number: '',
+    updated_at: new Date().toISOString(),
+  };
+}
+
 export async function readCachedAssistantDraft(
   userId: string,
 ): Promise<AssistantApplicationDraft | null> {
@@ -263,7 +305,7 @@ export async function readCachedAssistantDraft(
     const raw = await AsyncStorage.getItem(draftStorageKey(userId));
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Record<string, unknown>;
-    return mapApplicationRow(parsed);
+    return sanitizeDraftForLocalCache(mapApplicationRow(parsed));
   } catch {
     return null;
   }
@@ -276,11 +318,78 @@ export async function writeCachedAssistantDraft(
   try {
     await AsyncStorage.setItem(
       draftStorageKey(userId),
-      JSON.stringify({ ...draft, updated_at: new Date().toISOString() }),
+      JSON.stringify(sanitizeDraftForLocalCache(draft)),
     );
   } catch {
     // Keep going even if local cache write fails
   }
+}
+
+export async function uploadAssistantHeadshot(
+  file: { uri: string; mimeType?: string | null; fileSize?: number | null },
+  session: BookingSession,
+): Promise<string> {
+  if (session.isAnonymous) {
+    throw new Error('Sign in with a verified account to upload your headshot.');
+  }
+  await getAssistantSessionAuthorization(session);
+
+  if (typeof file.fileSize === 'number' && file.fileSize > MAX_AVATAR_BYTES) {
+    throw new Error('Please choose a headshot photo under 5 MB.');
+  }
+
+  const response = await fetch(file.uri);
+  if (!response.ok) {
+    throw new Error('Could not read the selected photo. Please try another image.');
+  }
+
+  const arrayBuffer = await response.arrayBuffer();
+  if (arrayBuffer.byteLength === 0) {
+    throw new Error('Selected image appears empty. Please choose another photo.');
+  }
+  if (arrayBuffer.byteLength > MAX_AVATAR_BYTES) {
+    throw new Error('Please choose a headshot photo under 5 MB.');
+  }
+
+  const rawType = (file.mimeType || response.headers.get('content-type') || 'image/jpeg')
+    .split(';')[0]
+    .trim()
+    .toLowerCase();
+  const normalizedType = rawType === 'image/jpg' ? 'image/jpeg' : rawType;
+  if (!ALLOWED_AVATAR_MIME_TYPES.has(normalizedType)) {
+    throw new Error('Unsupported image format. Please choose a JPG, PNG, or WebP photo.');
+  }
+
+  const ext =
+    normalizedType === 'image/png'
+      ? 'png'
+      : normalizedType === 'image/webp'
+        ? 'webp'
+        : normalizedType === 'image/heic' || normalizedType === 'image/heif'
+          ? 'heic'
+          : 'jpg';
+
+  const randomSuffix = Math.random().toString(36).slice(2, 10);
+  const storagePath = `${session.userId}/headshot-${Date.now()}-${randomSuffix}.${ext}`;
+  const client = getSupabaseClient();
+
+  const { error: uploadError } = await client.storage
+    .from(AVATAR_BUCKET)
+    .upload(storagePath, new Uint8Array(arrayBuffer), {
+      contentType: normalizedType,
+      cacheControl: '3600',
+      upsert: false,
+    });
+
+  if (uploadError) {
+    throw new Error(`Headshot upload failed: ${uploadError.message}`);
+  }
+
+  const { data: urlData } = client.storage.from(AVATAR_BUCKET).getPublicUrl(storagePath);
+  if (!urlData?.publicUrl || !isValidUploadedAvatarUrl(urlData.publicUrl)) {
+    throw new Error('Headshot uploaded but public URL could not be resolved.');
+  }
+  return urlData.publicUrl;
 }
 
 export async function clearCachedAssistantDraft(userId: string): Promise<void> {
@@ -303,7 +412,7 @@ export async function fetchAssistantAccountState(
   const profileRes = await client
     .from('profiles')
     .select(
-      'id, display_name, role, is_active, assistant_status, tagline, bio, country, city, area, languages, avatar_url, public_area_lat, public_area_lng, public_area_label, operating_radius_km, profile_published_at',
+      'id, display_name, role, is_active, assistant_status, tagline, bio, country, nationalities, city, area, languages, avatar_url, public_area_lat, public_area_lng, public_area_label, operating_radius_km, profile_published_at',
     )
     .eq('auth_user_id', session.userId)
     .setHeader('Authorization', authorization)
@@ -314,48 +423,88 @@ export async function fetchAssistantAccountState(
 
   if (profileRes.error) {
     if (isMissingSchemaError(profileRes.error)) {
-      schemaPending = true;
-      const legacyProfile = await client
+      const fallbackProfile = await client
         .from('profiles')
-        .select('id, display_name, role, is_active, tagline, bio, country, city, area, languages, avatar_url')
+        .select(
+          'id, display_name, role, is_active, assistant_status, tagline, bio, country, city, area, languages, avatar_url, public_area_lat, public_area_lng, public_area_label, operating_radius_km, profile_published_at',
+        )
         .eq('auth_user_id', session.userId)
         .setHeader('Authorization', authorization)
         .abortSignal(session.signal)
         .maybeSingle();
 
-      if (legacyProfile.data) {
-        const row = legacyProfile.data;
-        const derivedStatus: AssistantStatus =
-          row.role === 'helper' && row.is_active
-            ? 'active'
-            : cachedDraft
-              ? 'draft'
-              : 'none';
+      if (!fallbackProfile.error && fallbackProfile.data) {
+        const row = fallbackProfile.data;
+        const nats = normalizeNationalityList(undefined, row.country);
         profile = {
           id: row.id,
           displayName: row.display_name,
           role: row.role,
           isActive: row.is_active,
-          assistantStatus: derivedStatus,
+          assistantStatus: normalizeAssistantStatus(row.assistant_status),
           tagline: row.tagline ?? '',
           bio: row.bio ?? '',
-          country: row.country ?? '',
+          country: nats.join(', ') || row.country || '',
+          nationalities: nats,
           city: row.city ?? 'Busan',
           area: row.area ?? '',
           languages: row.languages ?? ['English'],
           avatarUrl: row.avatar_url ?? '',
-          publicAreaLat: null,
-          publicAreaLng: null,
-          publicAreaLabel: row.area ?? row.city ?? 'Busan',
-          operatingRadiusKm: 10,
-          profilePublishedAt: null,
+          publicAreaLat: row.public_area_lat,
+          publicAreaLng: row.public_area_lng,
+          publicAreaLabel: row.public_area_label ?? row.area ?? row.city ?? 'Busan',
+          operatingRadiusKm: isValidOperatingRadiusKm(row.operating_radius_km)
+            ? row.operating_radius_km
+            : 10,
+          profilePublishedAt: row.profile_published_at,
         };
+      } else {
+        schemaPending = true;
+        const legacyProfile = await client
+          .from('profiles')
+          .select('id, display_name, role, is_active, tagline, bio, country, city, area, languages, avatar_url')
+          .eq('auth_user_id', session.userId)
+          .setHeader('Authorization', authorization)
+          .abortSignal(session.signal)
+          .maybeSingle();
+
+        if (legacyProfile.data) {
+          const row = legacyProfile.data;
+          const nats = normalizeNationalityList(undefined, row.country);
+          const derivedStatus: AssistantStatus =
+            row.role === 'helper' && row.is_active
+              ? 'active'
+              : cachedDraft
+                ? 'draft'
+                : 'none';
+          profile = {
+            id: row.id,
+            displayName: row.display_name,
+            role: row.role,
+            isActive: row.is_active,
+            assistantStatus: derivedStatus,
+            tagline: row.tagline ?? '',
+            bio: row.bio ?? '',
+            country: nats.join(', ') || row.country || '',
+            nationalities: nats,
+            city: row.city ?? 'Busan',
+            area: row.area ?? '',
+            languages: row.languages ?? ['English'],
+            avatarUrl: row.avatar_url ?? '',
+            publicAreaLat: null,
+            publicAreaLng: null,
+            publicAreaLabel: row.area ?? row.city ?? 'Busan',
+            operatingRadiusKm: 10,
+            profilePublishedAt: null,
+          };
+        }
       }
     } else {
       throw new Error(`Failed to load assistant profile: ${profileRes.error.message}`);
     }
   } else if (profileRes.data) {
     const row = profileRes.data;
+    const nats = normalizeNationalityList(row.nationalities, row.country);
     profile = {
       id: row.id,
       displayName: row.display_name,
@@ -364,7 +513,8 @@ export async function fetchAssistantAccountState(
       assistantStatus: normalizeAssistantStatus(row.assistant_status),
       tagline: row.tagline ?? '',
       bio: row.bio ?? '',
-      country: row.country ?? '',
+      country: nats.join(', ') || row.country || '',
+      nationalities: nats,
       city: row.city ?? 'Busan',
       area: row.area ?? '',
       languages: row.languages ?? ['English'],
@@ -451,7 +601,9 @@ function buildApplicationWritePayload(
   profileId: string,
   userId: string,
   targetStatus: ApplicationStatus,
+  includeNationalitiesArray = true,
 ) {
+  const nationalities = normalizeNationalityList(draft.nationalities, draft.nationality);
   return {
     profile_id: profileId,
     auth_user_id: userId,
@@ -462,8 +614,9 @@ function buildApplicationWritePayload(
       ? draft.consent_accepted_at ?? new Date().toISOString()
       : null,
     full_name: draft.full_name.trim() || null,
-    avatar_url: draft.avatar_url.trim() || null,
-    nationality: draft.nationality.trim() || null,
+    avatar_url: isValidUploadedAvatarUrl(draft.avatar_url) ? draft.avatar_url.trim() : null,
+    nationality: nationalities.join(', ') || null,
+    ...(includeNationalitiesArray ? { nationalities } : {}),
     contact_email: draft.contact_email.trim() || null,
     languages: draft.languages,
     bio: draft.bio.trim() || null,
@@ -492,45 +645,57 @@ export async function saveAssistantApplicationDraft(
 ): Promise<{ draft: AssistantApplicationDraft; syncedToServer: boolean }> {
   const targetStatus: ApplicationStatus =
     draft.status === 'changes_requested' ? 'changes_requested' : 'draft';
+  const nationalities = normalizeNationalityList(draft.nationalities, draft.nationality);
   const nextDraft: AssistantApplicationDraft = {
     ...draft,
+    nationality: nationalities.join(', '),
+    nationalities,
     status: targetStatus,
     current_step: clampStep(draft.current_step),
     updated_at: new Date().toISOString(),
   };
 
-  // Always cache immediately in AsyncStorage for fast offline-safe resume
+  // Cache only sanitized non-sensitive fields locally (never bank/address/contact)
   await writeCachedAssistantDraft(session.userId, nextDraft);
 
-  try {
-    const client = getSupabaseClient();
-    const authorization = await getAssistantSessionAuthorization(session);
-    const payload = buildApplicationWritePayload(nextDraft, profileId, session.userId, targetStatus);
+  const client = getSupabaseClient();
+  const authorization = await getAssistantSessionAuthorization(session);
+  const payload = buildApplicationWritePayload(nextDraft, profileId, session.userId, targetStatus, true);
 
-    const { data, error } = await client
+  let { data, error } = await client
+    .from('assistant_applications')
+    .upsert(payload, { onConflict: 'auth_user_id' })
+    .select('*')
+    .setHeader('Authorization', authorization)
+    .abortSignal(session.signal)
+    .single();
+
+  if (error && isMissingSchemaError(error) && /nationalities/i.test(error.message ?? '')) {
+    const legacyPayload = buildApplicationWritePayload(
+      nextDraft,
+      profileId,
+      session.userId,
+      targetStatus,
+      false,
+    );
+    const retry = await client
       .from('assistant_applications')
-      .upsert(payload, { onConflict: 'auth_user_id' })
+      .upsert(legacyPayload, { onConflict: 'auth_user_id' })
       .select('*')
       .setHeader('Authorization', authorization)
       .abortSignal(session.signal)
       .single();
-
-    if (error) {
-      if (isMissingSchemaError(error)) {
-        return { draft: nextDraft, syncedToServer: false };
-      }
-      throw new Error(error.message);
-    }
-
-    const mapped = mapApplicationRow(data as unknown as Record<string, unknown>);
-    await writeCachedAssistantDraft(session.userId, mapped);
-    return { draft: mapped, syncedToServer: true };
-  } catch (error) {
-    if (error instanceof Error && /does not exist|Could not find/i.test(error.message)) {
-      return { draft: nextDraft, syncedToServer: false };
-    }
-    throw error;
+    data = retry.data;
+    error = retry.error;
   }
+
+  if (error) {
+    throw new Error(`Could not save your draft: ${error.message}`);
+  }
+
+  const mapped = mapApplicationRow(data as unknown as Record<string, unknown>);
+  await writeCachedAssistantDraft(session.userId, mapped);
+  return { draft: mapped, syncedToServer: true };
 }
 
 export async function submitAssistantApplication(
@@ -546,17 +711,33 @@ export async function submitAssistantApplication(
   const client = getSupabaseClient();
   const authorization = await getAssistantSessionAuthorization(session);
   const payload = {
-    ...buildApplicationWritePayload(draft, profileId, session.userId, 'submitted'),
+    ...buildApplicationWritePayload(draft, profileId, session.userId, 'submitted', true),
     submitted_at: new Date().toISOString(),
   };
 
-  const { data, error } = await client
+  let { data, error } = await client
     .from('assistant_applications')
     .upsert(payload, { onConflict: 'auth_user_id' })
     .select('*')
     .setHeader('Authorization', authorization)
     .abortSignal(session.signal)
     .single();
+
+  if (error && isMissingSchemaError(error) && /nationalities/i.test(error.message ?? '')) {
+    const legacyPayload = {
+      ...buildApplicationWritePayload(draft, profileId, session.userId, 'submitted', false),
+      submitted_at: new Date().toISOString(),
+    };
+    const retry = await client
+      .from('assistant_applications')
+      .upsert(legacyPayload, { onConflict: 'auth_user_id' })
+      .select('*')
+      .setHeader('Authorization', authorization)
+      .abortSignal(session.signal)
+      .single();
+    data = retry.data;
+    error = retry.error;
+  }
 
   if (error) {
     throw new Error(`Unable to submit application: ${error.message}`);

@@ -44,6 +44,7 @@ export type Database = {
           "full_name": string | null
           "id": string
           "languages": string[]
+          "nationalities"?: string[]
           "nationality": string | null
           "operating_radius_km": number | null
           "payout_account_holder": string | null
@@ -80,6 +81,7 @@ export type Database = {
           "full_name"?: string | null
           "id"?: string
           "languages"?: string[]
+          "nationalities"?: string[]
           "nationality"?: string | null
           "operating_radius_km"?: number | null
           "payout_account_holder"?: string | null
@@ -115,6 +117,7 @@ export type Database = {
           "full_name"?: string | null
           "id"?: string
           "languages"?: string[]
+          "nationalities"?: string[]
           "nationality"?: string | null
           "operating_radius_km"?: number | null
           "payout_account_holder"?: string | null
@@ -683,6 +686,7 @@ export type Database = {
           "id": string
           "is_active": boolean
           "languages": string[]
+          "nationalities"?: string[]
           "operating_radius_km": number | null
           "preferred_language": string
           "profile_published_at": string | null
@@ -711,6 +715,7 @@ export type Database = {
           "id"?: string
           "is_active"?: boolean
           "languages"?: string[]
+          "nationalities"?: string[]
           "operating_radius_km"?: number | null
           "preferred_language"?: string
           "profile_published_at"?: string | null
@@ -738,6 +743,7 @@ export type Database = {
           "id"?: string
           "is_active"?: boolean
           "languages"?: string[]
+          "nationalities"?: string[]
           "operating_radius_km"?: number | null
           "preferred_language"?: string
           "profile_published_at"?: string | null

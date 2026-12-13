@@ -14,7 +14,7 @@ import {
   Manrope_800ExtraBold,
 } from '@expo-google-fonts/manrope';
 import { colors } from './src/data';
-import { fetchCatalog } from './src/lib/bookingApi';
+import { fetchCatalog, type BookingRecord } from './src/lib/bookingApi';
 import { CurrencyPickerOverlay, CurrencyProvider, useCurrency } from './src/lib/currency';
 import { LiquidGlassGroup, LiquidGlassSurface } from './src/lib/liquidGlass';
 import { OnboardingProvider, useOnboarding } from './src/lib/onboarding';
@@ -96,6 +96,7 @@ function Shell() {
 
   const [profile, setProfile] = useState<OpenProfile | null>(null);
   const [dmOpen, setDmOpen] = useState(false);
+  const [bookingDmHelper, setBookingDmHelper] = useState<HelperProfile | null>(null);
   const profileOpenRef = useRef<OpenProfile | null>(null);
   const [reservation, setReservation] = useState<{
     offering: HelperOffering;
@@ -166,6 +167,39 @@ function Shell() {
     }
     setDmOpen(true);
   }, [signedInUser]);
+
+  const handleMessageFromBooking = useCallback(
+    (booking: BookingRecord) => {
+      const existing = helpers.find((h) => h.id === booking.helperId);
+      const target: HelperProfile = existing ?? {
+        id: booking.helper.id,
+        slug: booking.helper.slug,
+        name: booking.helper.name,
+        country: 'South Korea',
+        nationalities: ['South Korea'],
+        languages: ['English', 'Korean'],
+        city: 'Busan',
+        area: booking.helper.area,
+        tagline: '',
+        bio: '',
+        rate: '',
+        hourlyRateKrw: booking.hourlyRateKrw,
+        image: booking.helper.image,
+        avatarUrl: booking.helper.avatarUrl,
+        publicAreaLat: null,
+        publicAreaLng: null,
+        publicAreaLabel: booking.helper.publicAreaLabel,
+        operatingRadiusKm: 10,
+        color: booking.helper.color,
+        availability: '',
+        services: [booking.service.name],
+        offerings: [],
+      };
+      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+      setBookingDmHelper(target);
+    },
+    [helpers],
+  );
 
   const handleSelectTab = useCallback(
     (tab: AppTab) => {
@@ -424,6 +458,7 @@ function Shell() {
             onCancelBooking={cancel}
             onAcceptProposal={acceptProposal}
             onDeclineProposal={declineProposal}
+            onMessageAssistant={handleMessageFromBooking}
             onBrowseServices={() => handleSelectTab('services')}
           />
         ) : (
@@ -682,6 +717,29 @@ function Shell() {
               )}
             </View>
             <CurrencyPickerOverlay />
+          </SafeAreaProvider>
+        </Modal>
+      )}
+      {bookingDmHelper && (
+        <Modal
+          visible
+          animationType={reducedMotion ? 'none' : 'slide'}
+          presentationStyle="pageSheet"
+          onRequestClose={() => setBookingDmHelper(null)}
+        >
+          <SafeAreaProvider style={styles.profileViewport}>
+            <DirectMessageScreen
+              helper={bookingDmHelper}
+              session={bookingSession}
+              signedIn={!!signedInUser}
+              authLoading={session === undefined || pending !== null}
+              onBackToProfile={() => setBookingDmHelper(null)}
+              onGoToSignIn={() => {
+                setBookingDmHelper(null);
+                setPreferredAuthMode('sign-in');
+                setActiveTab('account');
+              }}
+            />
           </SafeAreaProvider>
         </Modal>
       )}

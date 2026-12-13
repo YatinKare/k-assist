@@ -5,6 +5,7 @@ export interface AdminEnv {
   ADMIN_SESSION_SECRET?: string;
   SUPABASE_URL?: string;
   SUPABASE_SERVICE_ROLE_KEY?: string;
+  CARTO_BASEMAP_API_KEY?: string;
 }
 
 export interface WorkerExecutionContext {
@@ -33,7 +34,7 @@ export type ApplicationStatus =
   | 'approved'
   | 'rejected';
 
-export type ChangeRequestType = 'profile' | 'payout' | 'area' | 'services';
+export type ChangeRequestType = 'profile' | 'payout' | 'area' | 'services' | 'availability';
 export type ChangeRequestStatus = 'pending' | 'approved' | 'rejected' | 'changes_requested';
 
 export type PreferredContactMethod =
@@ -87,6 +88,7 @@ export interface AssistantApplicationRow {
   full_name: string | null;
   avatar_url: string | null;
   nationality: string | null;
+  nationalities?: string[];
   contact_email: string | null;
   languages: string[];
   bio: string | null;
@@ -121,6 +123,7 @@ export interface ProfileRow {
   preferred_language: string;
   languages: string[];
   country: string | null;
+  nationalities?: string[];
   city: string;
   area: string | null;
   tagline: string | null;
