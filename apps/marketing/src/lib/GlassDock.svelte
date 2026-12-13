@@ -122,7 +122,7 @@
   </button>
   <button class="assistant" onclick={onAssistant}>
     <UserRoundPlus size={20} stroke-width={1.8} aria-hidden="true" /><span>
-      Become A Assistant
+      Become An Assistant
     </span>
   </button>
 </nav>

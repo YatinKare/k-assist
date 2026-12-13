@@ -527,6 +527,26 @@
     animation: scene-in 0.35s ease-out;
   }
 
+  .service-descriptions {
+    margin: 26px 0 0;
+    color: #536785;
+    font-size: 14px;
+    line-height: 1.75;
+  }
+  .service-descriptions strong {
+    color: #18315b;
+    font-weight: 700;
+  }
+  .legal-links {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 16px;
+  }
+  .legal-links a {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
   .assistant-section {
     display: grid;
     grid-template-columns: 1.05fr 1fr;
