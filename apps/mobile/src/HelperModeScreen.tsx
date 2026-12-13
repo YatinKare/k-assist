@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useEffect, useState } from 'react';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 import {
@@ -12,15 +12,23 @@ import {
   Info,
   MapPin,
   MessageCircle,
+  RefreshCw,
   Store,
   Video,
 } from 'lucide-react-native';
+import AssistantStatusView from './AssistantStatusView';
 import { colors } from './data';
+import {
+  fetchAssistantAccountState,
+  type AssistantAccountState,
+} from './lib/assistantApplicationApi';
 import { formatBookingStatus, formatKstFullDate, formatKstTimeRange, formatMeetingMode } from './lib/format';
+import type { BookingSession } from './lib/supabase';
 import type { BookingRecord, HelperOffering, HelperProfile, ServiceItem } from './types';
 import { ServiceIcon } from './ui';
 
 type HelperModeScreenProps = {
+  session: BookingSession | null;
   bookings: BookingRecord[];
   services: ServiceItem[];
   helpers: HelperProfile[];
@@ -28,6 +36,8 @@ type HelperModeScreenProps = {
   catalogLoading: boolean;
   bookingsUnavailable: boolean;
   catalogUnavailable: boolean;
+  onProfilePublished?: () => Promise<void> | void;
+  onRefreshCatalog?: () => Promise<void> | void;
   onSwitchToSeeker: () => void;
 };
 
@@ -169,6 +179,7 @@ function ListingCard({
 }
 
 export default function HelperModeScreen({
+  session,
   bookings,
   services,
   helpers,
@@ -176,9 +187,123 @@ export default function HelperModeScreen({
   catalogLoading,
   bookingsUnavailable,
   catalogUnavailable,
+  onProfilePublished,
+  onRefreshCatalog,
   onSwitchToSeeker,
 }: HelperModeScreenProps) {
   const insets = useSafeAreaInsets();
+  const [accountState, setAccountState] = useState<AssistantAccountState | null>(null);
+  const [stateLoading, setStateLoading] = useState<boolean>(Boolean(session && !session.isAnonymous));
+  const [stateRefreshing, setStateRefreshing] = useState(false);
+  const [stateError, setStateError] = useState<string | null>(null);
+
+  const loadAccountState = useCallback(
+    async (isRefresh = false) => {
+      if (!session || session.isAnonymous || session.signal.aborted) {
+        setAccountState(null);
+        setStateLoading(false);
+        setStateRefreshing(false);
+        return;
+      }
+      if (isRefresh) {
+        setStateRefreshing(true);
+      } else {
+        setStateLoading(true);
+      }
+      setStateError(null);
+      try {
+        const result = await fetchAssistantAccountState(session);
+        if (!session.signal.aborted) {
+          setAccountState(result);
+        }
+      } catch (error) {
+        if (!session.signal.aborted) {
+          setStateError(
+            error instanceof Error
+              ? error.message
+              : 'Unable to load your Assistant status right now.',
+          );
+        }
+      } finally {
+        if (!session.signal.aborted) {
+          setStateLoading(false);
+          setStateRefreshing(false);
+        }
+      }
+    },
+    [session],
+  );
+
+  useEffect(() => {
+    void loadAccountState(false);
+  }, [loadAccountState]);
+
+  const handleProfilePublished = useCallback(async () => {
+    await Promise.all([
+      loadAccountState(true),
+      Promise.resolve(onRefreshCatalog?.()),
+      Promise.resolve(onProfilePublished?.()),
+    ]);
+  }, [loadAccountState, onProfilePublished, onRefreshCatalog]);
+
+  if (session && !session.isAnonymous) {
+    if (stateLoading && !accountState) {
+      return (
+        <View style={styles.stateCenter}>
+          <ActivityIndicator color={colors.blue} />
+          <Text style={styles.metaText}>Loading Assistant status…</Text>
+        </View>
+      );
+    }
+
+    if (stateError && !accountState) {
+      return (
+        <ScrollView
+          style={styles.screen}
+          contentContainerStyle={[styles.content, { paddingBottom: Math.max(insets.bottom, 16) + 92 }]}
+        >
+          <Text accessibilityRole="header" style={styles.title}>Assistant mode</Text>
+          <View style={styles.card}>
+            <Text style={styles.cardTitle}>Couldn’t load Assistant status</Text>
+            <Text style={styles.metaText}>{stateError}</Text>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => void loadAccountState(false)}
+              style={({ pressed }) => [styles.retryButton, pressed && styles.pressed]}
+            >
+              <RefreshCw size={15} color={colors.blue} />
+              <Text style={styles.switchButtonText}>Try again</Text>
+            </Pressable>
+          </View>
+          <Pressable
+            testID="helper-switch-to-seeker"
+            accessibilityRole="button"
+            onPress={onSwitchToSeeker}
+            style={({ pressed }) => [styles.switchButton, pressed && styles.pressed]}
+          >
+            <ArrowLeft size={16} color={colors.blue} />
+            <Text style={styles.switchButtonText}>Switch back to Client mode</Text>
+          </Pressable>
+        </ScrollView>
+      );
+    }
+
+    if (accountState && accountState.assistantStatus !== 'active') {
+      return (
+        <AssistantStatusView
+          accountState={accountState}
+          session={session}
+          services={services}
+          refreshing={stateRefreshing}
+          onRefresh={() => loadAccountState(true)}
+          onStateUpdated={setAccountState}
+          onProfilePublished={handleProfilePublished}
+          onSwitchToClient={onSwitchToSeeker}
+        />
+      );
+    }
+  }
+
   const requests = bookings.filter(({ status }) => status === 'pending' || status === 'confirmed');
   const offerings = helpers.flatMap(helper => helper.offerings);
   const metrics = [
@@ -412,5 +537,22 @@ const styles = StyleSheet.create({
     padding: 10,
   },
   switchButtonText: { color: colors.blue, fontFamily: 'Manrope_800ExtraBold', fontSize: 13 },
+  stateCenter: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.cream,
+    gap: 10,
+  },
+  retryButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    minHeight: 42,
+    borderRadius: 12,
+    backgroundColor: colors.pale,
+    paddingHorizontal: 14,
+  },
   pressed: { opacity: 0.78 },
 });
