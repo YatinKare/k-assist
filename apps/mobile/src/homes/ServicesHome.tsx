@@ -161,9 +161,9 @@ export default function ServicesHome({
             </View>
           ) : (
             <View style={styles.emptyState}>
-              <Text style={styles.emptyTitle}>More local helpers are on the way</Text>
+              <Text style={styles.emptyTitle}>More local assistants are on the way</Text>
               <Text style={styles.emptyCopy}>
-                No helpers speaking {languages.join(' or ')} for this service yet. Try another service to see who can help.
+                No assistants speaking {languages.join(' or ')} for this service yet. Try another service to see who can help.
               </Text>
             </View>
           )}

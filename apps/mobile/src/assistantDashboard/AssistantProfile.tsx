@@ -1,0 +1,402 @@
+import { useState } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import OperatingAreaMap from '../components/OperatingAreaMap';
+import { colors } from '../data';
+import { countBioWords, type AssistantAccountState } from '../lib/assistantApplicationApi';
+import { CHANGE_REQUEST_LABELS, maskBankAccount, type AssistantChangeType } from '../lib/assistantDashboard';
+import { fetchAssistantListings, fetchPendingAssistantChanges, submitAssistantChange } from '../lib/assistantDashboardApi';
+import { formatKstFullDate, formatKrw } from '../lib/format';
+import {
+  computeApproximateCenter, OPERATING_RADII_KM, searchKoreaAddresses,
+  type KoreaAddressSuggestion, type OperatingRadiusKm,
+} from '../lib/operatingArea';
+import type { BookingSession } from '../lib/supabase';
+import type { MeetingMode, ServiceItem } from '../types';
+import {
+  Action, Badge, DashboardModal, ErrorText, Field, LoadStatus, SectionScroll, errorMessage, styles,
+  useDashboardData,
+} from './DashboardControls';
+
+type ActiveAccount = AssistantAccountState & { profile: NonNullable<AssistantAccountState['profile']> };
+type ChangeInput = Parameters<typeof submitAssistantChange>[0];
+type ServiceChange = { service_id: string; price_krw: string; meeting_modes: MeetingMode[] };
+
+export default function AssistantProfile({ account, session, services, refreshAccount, accountError, accountLoading }: {
+  account: AssistantAccountState;
+  session: BookingSession;
+  services: ServiceItem[];
+  refreshAccount: () => Promise<void>;
+  accountError: string;
+  accountLoading: boolean;
+}) {
+  const requests = useDashboardData(fetchPendingAssistantChanges, session);
+  const [editing, setEditing] = useState<AssistantChangeType | null>(null);
+  const profile = account.profile;
+  const payout = account.privateDetails;
+  const maskedAccount = maskBankAccount(payout?.payoutAccountNumber);
+  const pendingLabel = { label: 'Pending review', bg: '#FEF3C7', fg: '#92400E' };
+
+  return (
+    <SectionScroll
+      refreshing={accountLoading || (requests.loading && !!requests.data)}
+      onRefresh={() => { void refreshAccount(); void requests.refresh(); }}
+    >
+      <LoadStatus error={accountError} refresh={refreshAccount} />
+      <LoadStatus error={requests.error} loading={requests.loading && !requests.data} refresh={requests.refresh} />
+      {!!requests.data?.length && (
+        <View style={styles.card}>
+          <Text accessibilityRole="header" style={styles.heading}>Change requests</Text>
+          {requests.data.map(request => (
+            <View key={request.id} style={styles.row}>
+              <View style={styles.fill}>
+                <Text style={styles.label}>{CHANGE_REQUEST_LABELS[request.change_type as AssistantChangeType]}</Text>
+                <Text style={styles.meta}>{formatKstFullDate(request.created_at)}</Text>
+              </View>
+              <Badge {...pendingLabel} />
+            </View>
+          ))}
+          <Text style={styles.meta}>Your approved profile remains live during review.</Text>
+        </View>
+      )}
+      {profile && (
+        <>
+          <View style={styles.card}>
+            <View style={styles.row}>
+              <Text accessibilityRole="header" style={[styles.heading, styles.fill]}>Public profile</Text>
+              <Action label="Request edit" onPress={() => setEditing('profile')} />
+            </View>
+            <Text style={styles.label}>{profile.displayName}</Text>
+            {!!profile.tagline && <Text style={styles.detail}>{profile.tagline}</Text>}
+            {!!profile.bio && <Text style={styles.detail}>{profile.bio}</Text>}
+            {!!profile.languages.length && <Text style={styles.meta}>{profile.languages.join(' · ')}</Text>}
+          </View>
+          <View style={styles.card}>
+            <View style={styles.row}>
+              <Text accessibilityRole="header" style={[styles.heading, styles.fill]}>Operating area</Text>
+              <Action label="Request area change" onPress={() => setEditing('area')} />
+            </View>
+            <Text style={styles.meta}>{profile.publicAreaLabel || profile.area} · {profile.operatingRadiusKm} km radius</Text>
+            {profile.publicAreaLat !== null && profile.publicAreaLng !== null && (
+              <OperatingAreaMap
+                lat={profile.publicAreaLat}
+                lng={profile.publicAreaLng}
+                label={profile.publicAreaLabel || profile.area}
+                radiusKm={profile.operatingRadiusKm}
+                height={126}
+                showPrivacyCaption={false}
+              />
+            )}
+          </View>
+          <View style={styles.card}>
+            <View style={styles.row}>
+              <Text accessibilityRole="header" style={[styles.heading, styles.fill]}>Payout account</Text>
+              <Action label="Request bank change" onPress={() => setEditing('payout')} />
+            </View>
+            <Text style={styles.detail}>
+              {[payout?.payoutBankName, maskedAccount].filter(Boolean).join(' · ') || 'No payout account on file'}
+            </Text>
+          </View>
+          <View style={[styles.card, styles.row]}>
+            <Text accessibilityRole="header" style={[styles.heading, styles.fill]}>Services</Text>
+            <Action label="Request service changes" onPress={() => setEditing('services')} />
+          </View>
+          {editing && (
+            <ChangeForm
+              type={editing}
+              account={{ ...account, profile }}
+              session={session}
+              services={services}
+              close={() => setEditing(null)}
+              submitted={request => {
+                requests.setData(current => [request, ...(current ?? [])]);
+                setEditing(null);
+                void requests.refresh();
+              }}
+            />
+          )}
+        </>
+      )}
+    </SectionScroll>
+  );
+}
+
+function ChangeForm({ type, account, session, services, close, submitted }: {
+  type: AssistantChangeType;
+  account: ActiveAccount;
+  session: BookingSession;
+  services: ServiceItem[];
+  close: () => void;
+  submitted: (request: Awaited<ReturnType<typeof submitAssistantChange>>) => void;
+}) {
+  const [explanation, setExplanation] = useState('');
+  const [confirmed, setConfirmed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const { profile, privateDetails } = account;
+  const [tagline, setTagline] = useState(profile.tagline);
+  const [bio, setBio] = useState(profile.bio);
+  const [languages, setLanguages] = useState(profile.languages.join(', '));
+  const [bank, setBank] = useState(privateDetails?.payoutBankName ?? '');
+  const [holder, setHolder] = useState(privateDetails?.payoutAccountHolder ?? '');
+  const [accountNumber, setAccountNumber] = useState('');
+  const [radius, setRadius] = useState(profile.operatingRadiusKm);
+  const [address, setAddress] = useState<KoreaAddressSuggestion>();
+  const [query, setQuery] = useState('');
+  const [results, setResults] = useState<KoreaAddressSuggestion[]>([]);
+  const [searching, setSearching] = useState(false);
+  const [searchMessage, setSearchMessage] = useState('');
+  const listings = useDashboardData(fetchAssistantListings, session, type === 'services');
+  const previousServices = listings.data?.map(row => ({
+    service_id: row.service_id, price_krw: String(row.price_krw), meeting_modes: row.meeting_modes,
+  }));
+  const [serviceEdits, setServiceEdits] = useState<ServiceChange[]>();
+  const serviceRows = serviceEdits ?? previousServices ?? [];
+  const [addingService, setAddingService] = useState(false);
+
+  const search = async () => {
+    setSearching(true);
+    setSearchMessage('');
+    setResults([]);
+    try {
+      const matches = await searchKoreaAddresses(query, { signal: session.signal });
+      if (session.signal.aborted) return;
+      setResults(matches);
+      if (!matches.length) setSearchMessage('No matches. Try a road name or district in Korea.');
+    } catch {
+      if (!session.signal.aborted) setSearchMessage('Address search failed. Please try again.');
+    } finally {
+      setSearching(false);
+    }
+  };
+
+  const collectChanges = (): Pick<ChangeInput, 'previous' | 'proposed'> => {
+    if (type === 'profile') {
+      const words = countBioWords(bio);
+      if (words < 1 || words > 200) throw new Error('Enter a bio between 1 and 200 words.');
+      const nextLanguages = [...new Set(languages.split(',').map(value => value.trim()).filter(Boolean))];
+      if (!nextLanguages.length) throw new Error('Enter at least one language.');
+      return {
+        previous: { tagline: profile.tagline, bio: profile.bio, languages: profile.languages },
+        proposed: { tagline: tagline.trim(), bio: bio.trim(), languages: nextLanguages },
+      };
+    }
+    if (type === 'payout') {
+      const number = accountNumber.trim() || privateDetails?.payoutAccountNumber || '';
+      if (!bank.trim() || !holder.trim() || !/^[\d -]+$/.test(number) || number.replace(/\D/g, '').length < 6) {
+        throw new Error('Enter the bank, account holder, and a valid account number.');
+      }
+      return {
+        previous: {
+          payout_bank_name: privateDetails?.payoutBankName ?? null,
+          payout_account_holder: privateDetails?.payoutAccountHolder ?? null,
+          payout_account_number: privateDetails?.payoutAccountNumber ?? null,
+        },
+        proposed: {
+          payout_bank_name: bank.trim(),
+          payout_account_holder: holder.trim(),
+          payout_account_number: number,
+        },
+      };
+    }
+    if (type === 'area') {
+      const lat = address?.lat ?? privateDetails?.baseLat;
+      const lng = address?.lng ?? privateDetails?.baseLng;
+      const exact = address?.fullAddress ?? privateDetails?.privateKoreanAddress;
+      if ((query.trim() && !address) || lat == null || lng == null || !exact) {
+        throw new Error('Search for and select your address.');
+      }
+      const label = address?.publicAreaLabel ?? (profile.publicAreaLabel || profile.area);
+      const previous = {
+        private_korean_address: privateDetails?.privateKoreanAddress ?? null,
+        base_lat: privateDetails?.baseLat ?? null,
+        base_lng: privateDetails?.baseLng ?? null,
+        area: profile.area,
+        city: profile.city,
+        public_area_label: profile.publicAreaLabel,
+        public_area_lat: profile.publicAreaLat,
+        public_area_lng: profile.publicAreaLng,
+        operating_radius_km: profile.operatingRadiusKm,
+      };
+      if (!address && radius === profile.operatingRadiusKm) return { previous, proposed: previous };
+      const approximate = computeApproximateCenter(lat, lng, `${session.userId}:${label}`, radius);
+      return {
+        previous,
+        proposed: {
+          private_korean_address: exact,
+          base_lat: lat,
+          base_lng: lng,
+          area: address ? label : profile.area,
+          city: address?.city ?? profile.city,
+          public_area_label: label,
+          public_area_lat: approximate.lat,
+          public_area_lng: approximate.lng,
+          operating_radius_km: radius,
+        },
+      };
+    }
+
+    if (!previousServices) throw new Error('Load your approved services before requesting changes.');
+    if (serviceRows.some(row =>
+      !/^\d+$/.test(row.price_krw) || Number(row.price_krw) > 2_147_483_647 || !row.meeting_modes.length,
+    )) {
+      throw new Error('Enter an hourly rate in whole won and choose a meeting mode for each service.');
+    }
+    const snapshot = (rows: ServiceChange[]) => [...rows]
+      .sort((a, b) => a.service_id.localeCompare(b.service_id))
+      .map(row => ({ ...row, price_krw: Number(row.price_krw), meeting_modes: [...row.meeting_modes].sort() }));
+    return { previous: { services: snapshot(previousServices) }, proposed: { services: snapshot(serviceRows) } };
+  };
+
+  const submit = async () => {
+    if (busy) return;
+    setError('');
+    setBusy(true);
+    try {
+      const changes = collectChanges();
+      const request = await submitAssistantChange({ ...changes, type, explanation, confirmed }, session);
+      if (!session.signal.aborted) submitted(request);
+    } catch (err) {
+      if (!session.signal.aborted) setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const updateService = (id: string, changes: Partial<ServiceChange>) =>
+    setServiceEdits(serviceRows.map(row => row.service_id === id ? { ...row, ...changes } : row));
+  const availableServices = services.filter(service => !serviceRows.some(row => row.service_id === service.id));
+
+  return (
+    <DashboardModal title={`Change ${CHANGE_REQUEST_LABELS[type].toLowerCase()}`} onClose={close} busy={busy}>
+      {type === 'profile' && (
+        <>
+          <Field label="Tagline" value={tagline} onChangeText={setTagline} editable={!busy} />
+          <Field label="Bio" value={bio} multiline onChangeText={setBio} editable={!busy} />
+          <Field label="Languages (comma-separated)" value={languages} onChangeText={setLanguages} editable={!busy} />
+        </>
+      )}
+      {type === 'payout' && (
+        <>
+          <Field label="Bank name" value={bank} onChangeText={setBank} editable={!busy} />
+          <Field label="Account holder" value={holder} onChangeText={setHolder} editable={!busy} />
+          <Field
+            label="Account number"
+            placeholder={maskBankAccount(privateDetails?.payoutAccountNumber) ?? undefined}
+            value={accountNumber}
+            onChangeText={setAccountNumber}
+            keyboardType="number-pad"
+            editable={!busy}
+          />
+        </>
+      )}
+      {type === 'area' && (
+        <>
+          <Field
+            label="Private Korean address"
+            value={query}
+            editable={!busy && !searching}
+            placeholder="Road name or district"
+            onChangeText={value => {
+              setQuery(value);
+              setAddress(undefined);
+              setResults([]);
+              setSearchMessage('');
+            }}
+          />
+          <Action label={searching ? 'Searching…' : 'Search address'} onPress={() => void search()} disabled={searching || busy || query.trim().length < 2} />
+          {!!searchMessage && <Text style={styles.meta}>{searchMessage}</Text>}
+          {results.map(match => (
+            <Pressable
+              key={match.id}
+              style={styles.card}
+              accessibilityRole="button"
+              onPress={() => {
+                setAddress(match);
+                setQuery(match.fullAddress);
+                setResults([]);
+              }}
+            >
+              <Text style={styles.detail}>{match.fullAddress}</Text>
+            </Pressable>
+          ))}
+          <Text style={styles.label}>Operating radius</Text>
+          <View style={styles.actions}>
+            {OPERATING_RADII_KM.map((value: OperatingRadiusKm) => (
+              <Action key={value} label={`${value} km`} selected={radius === value} onPress={() => setRadius(value)} disabled={busy} />
+            ))}
+          </View>
+        </>
+      )}
+      {type === 'services' && (
+        <>
+          <LoadStatus loading={listings.loading && !listings.data} error={listings.error} refresh={listings.refresh} />
+          {serviceRows.map(row => {
+            const service = services.find(item => item.id === row.service_id);
+            const listing = listings.data?.find(item => item.service_id === row.service_id);
+            return (
+              <View key={row.service_id} style={styles.card}>
+                <View style={styles.row}>
+                  <Text style={[styles.label, styles.fill]}>{service?.name ?? listing?.services?.name ?? 'Service'}</Text>
+                  <Action label="Remove" destructive onPress={() => setServiceEdits(serviceRows.filter(item => item !== row))} disabled={busy} />
+                </View>
+                <Field label="Hourly rate (KRW)" value={row.price_krw} onChangeText={price_krw => updateService(row.service_id, { price_krw })} keyboardType="number-pad" editable={!busy} />
+                <View style={styles.actions}>
+                  {(['in_person', 'video', 'chat'] as const).map((mode, index) => (
+                    <Action
+                      key={mode}
+                      label={['In person', 'Video', 'Chat'][index]}
+                      checked={row.meeting_modes.includes(mode)}
+                      disabled={busy}
+                      onPress={() => updateService(row.service_id, {
+                        meeting_modes: row.meeting_modes.includes(mode)
+                          ? row.meeting_modes.filter(value => value !== mode)
+                          : [...row.meeting_modes, mode],
+                      })}
+                    />
+                  ))}
+                </View>
+              </View>
+            );
+          })}
+          {!!listings.data && !!availableServices.length && (
+            <Action label={addingService ? 'Close service list' : 'Add service'} onPress={() => setAddingService(!addingService)} disabled={busy} />
+          )}
+          {addingService && availableServices.map(service => (
+            <Pressable
+              key={service.id}
+              accessibilityRole="button"
+              disabled={busy}
+              style={[styles.card, styles.row]}
+              onPress={() => {
+                setServiceEdits([...serviceRows, {
+                  service_id: service.id, price_krw: String(service.defaultHourlyRateKrw), meeting_modes: ['in_person'],
+                }]);
+                setAddingService(false);
+              }}
+            >
+              <Text style={[styles.label, styles.fill]}>{service.name}</Text>
+              <Text style={styles.meta}>{formatKrw(service.defaultHourlyRateKrw)}/hr</Text>
+            </Pressable>
+          ))}
+        </>
+      )}
+      <Field label="Reason for change (required)" value={explanation} onChangeText={setExplanation} multiline editable={!busy} />
+      <Pressable
+        accessibilityRole="checkbox"
+        accessibilityState={{ checked: confirmed }}
+        disabled={busy}
+        onPress={() => setConfirmed(current => !current)}
+        style={[styles.card, styles.row]}
+      >
+        <Text style={localStyles.checkbox}>{confirmed ? '☑' : '☐'}</Text>
+        <Text style={[styles.detail, styles.fill]}>I understand admin review is required and my approved profile stays live until approval.</Text>
+      </Pressable>
+      <ErrorText message={error} />
+      <Action label={busy ? 'Submitting…' : 'Submit for review'} primary onPress={() => void submit()} disabled={busy || searching} />
+    </DashboardModal>
+  );
+}
+
+const localStyles = StyleSheet.create({
+  checkbox: { fontSize: 22, color: colors.blue },
+});
