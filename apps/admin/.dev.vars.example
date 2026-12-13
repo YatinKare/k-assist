@@ -1,0 +1,11 @@
+# Local Wrangler dev variables template.
+# Copy to `.dev.vars` (gitignored) and populate with local test values.
+# NEVER commit real passwords, session secrets, or SUPABASE_SERVICE_ROLE_KEY.
+
+ADMIN_USERNAME=admin
+# Set either ADMIN_PASSWORD or a 64-char hex ADMIN_PASSWORD_SHA256:
+ADMIN_PASSWORD=replace-with-local-dev-password
+# ADMIN_PASSWORD_SHA256=
+ADMIN_SESSION_SECRET=replace-with-random-32-byte-secret
+SUPABASE_URL=https://example.supabase.co
+SUPABASE_SERVICE_ROLE_KEY=replace-with-service-role-key
