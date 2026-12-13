@@ -13,11 +13,13 @@ import { ActivityIndicator, Button, HelperText, TextInput } from 'react-native-p
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft } from 'lucide-react-native';
 import { colors } from './data';
-import type { EmailAuthMode, PendingAuthAction } from './useAuthSession';
+import type { AuthOutcome, EmailAuthMode, PendingAuthAction } from './useAuthSession';
+import { DEFAULT_RESEND_COOLDOWN_SECONDS, extractCooldownSeconds, validateEmailInput, validatePasswordInput } from './lib/authErrors';
 
 type AccountScreenProps = {
   accountEmail: string | undefined;
   signedIn: boolean;
+  recoveryInProgress: boolean;
   loading: boolean;
   pending: PendingAuthAction;
   configured: boolean;
@@ -26,15 +28,19 @@ type AccountScreenProps = {
   inModal?: boolean;
   backLabel?: string;
   onBack?: () => void;
-  onAuthenticate: (mode: EmailAuthMode, email: string, password: string) => Promise<boolean>;
+  onAuthenticate: (mode: EmailAuthMode, email: string, password: string) => Promise<AuthOutcome>;
   onVerifyEmail: (email: string, code: string) => Promise<void>;
   onResendEmailCode: (email: string) => Promise<void>;
   onSignOut: () => Promise<void>;
+  onRequestPasswordReset: (email: string) => Promise<void>;
+  onCompletePasswordReset: (email: string, code: string, password: string) => Promise<void>;
+  onCancelPasswordReset: () => Promise<void>;
 };
 
 export default function AccountScreen({
   accountEmail,
   signedIn,
+  recoveryInProgress,
   loading,
   pending,
   configured,
@@ -47,6 +53,9 @@ export default function AccountScreen({
   onVerifyEmail,
   onResendEmailCode,
   onSignOut,
+  onRequestPasswordReset,
+  onCompletePasswordReset,
+  onCancelPasswordReset,
 }: AccountScreenProps) {
   const insets = useSafeAreaInsets();
   const [mode, setMode] = useState<EmailAuthMode>(preferredMode);
@@ -56,9 +65,23 @@ export default function AccountScreen({
   const [verificationEmail, setVerificationEmail] = useState<string | null>(null);
   const [code, setCode] = useState('');
   const [codeResent, setCodeResent] = useState(false);
+  const [verificationCopy, setVerificationCopy] = useState<string | null>(null);
+  const [cooldown, setCooldown] = useState(0);
+  const [recoveryStep, setRecoveryStep] = useState<'request' | 'verify' | null>(null);
+  const [recoveryEmail, setRecoveryEmail] = useState('');
+  const [recoveryCode, setRecoveryCode] = useState('');
+  const [recoveryResent, setRecoveryResent] = useState(false);
+  const [newPassword, setNewPassword] = useState('');
   const emailInput = useRef<NativeTextInput>(null);
   const passwordInput = useRef<NativeTextInput>(null);
   const codeInput = useRef<NativeTextInput>(null);
+  const recoveryCodeInput = useRef<NativeTextInput>(null);
+
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const timer = setTimeout(() => setCooldown(value => Math.max(0, value - 1)), 1000);
+    return () => clearTimeout(timer);
+  }, [cooldown]);
 
   useEffect(() => {
     setMode(preferredMode);
@@ -66,6 +89,7 @@ export default function AccountScreen({
     setVerificationEmail(null);
     setCode('');
     setCodeResent(false);
+    setRecoveryStep(null);
   }, [preferredMode]);
 
   const creating = mode === 'sign-up';
@@ -89,6 +113,8 @@ export default function AccountScreen({
     setVerificationEmail(null);
     setCode('');
     setCodeResent(false);
+    setVerificationCopy(null);
+    setCooldown(0);
     setError(null);
     Keyboard.dismiss();
   };
@@ -98,26 +124,35 @@ export default function AccountScreen({
 
     const trimmedEmail = email.trim();
     setError(null);
-    if (!trimmedEmail) {
-      showError('Enter your email address.');
+    const emailError = validateEmailInput(trimmedEmail);
+    if (emailError) {
+      showError(emailError);
       emailInput.current?.focus();
       return;
     }
-    if (!password) {
-      showError('Enter your password.');
+    const passwordError = validatePasswordInput(password, mode);
+    if (passwordError) {
+      showError(passwordError);
       passwordInput.current?.focus();
       return;
     }
 
     Keyboard.dismiss();
     try {
-      const hasSession = await onAuthenticate(mode, trimmedEmail, password);
+      const outcome = await onAuthenticate(mode, trimmedEmail, password);
       setPassword('');
-      if (hasSession) {
-        setMode('sign-in');
-      } else {
+      if (outcome === 'existing-account') {
+        setEmail(trimmedEmail);
+        showError('An account with this email may already exist. Sign in or reset your password.');
+      } else if (outcome === 'verify-unconfirmed' || outcome === 'verify-signup') {
         setVerificationEmail(trimmedEmail);
+        setVerificationCopy(outcome === 'verify-unconfirmed'
+          ? 'Your email isn’t verified yet. Enter your verification code or tap Resend code to get a new one.'
+          : `Enter the verification code emailed to ${trimmedEmail}.`);
+        setCooldown(outcome === 'verify-signup' ? DEFAULT_RESEND_COOLDOWN_SECONDS : 0);
         if (Platform.OS === 'ios') AccessibilityInfo.announceForAccessibility('Verify your email.');
+      } else {
+        setMode('sign-in');
       }
     } catch (cause) {
       showError(cause instanceof Error ? cause.message : 'Please try again.');
@@ -147,13 +182,71 @@ export default function AccountScreen({
     setError(null);
     setCodeResent(false);
     try {
+      if (cooldown > 0) return;
       await onResendEmailCode(verificationEmail);
       setCode('');
       setCodeResent(true);
+      setCooldown(DEFAULT_RESEND_COOLDOWN_SECONDS);
       if (Platform.OS === 'ios') AccessibilityInfo.announceForAccessibility('New code sent.');
     } catch (cause) {
+      const wait = (cause as { retryAfterSeconds?: number })?.retryAfterSeconds ?? extractCooldownSeconds(cause);
+      if (wait !== null && wait !== undefined) setCooldown(wait);
       showError(cause instanceof Error ? cause.message : 'Couldn’t resend the code. Please try again.');
     }
+  };
+
+  const openRecovery = () => {
+    setRecoveryEmail(email);
+    setRecoveryStep('request');
+    setRecoveryResent(false);
+    setError(null);
+  };
+
+  const backToSignIn = async () => {
+    if (recoveryInProgress) await onCancelPasswordReset();
+    setRecoveryStep(null); setRecoveryCode(''); setRecoveryResent(false); setNewPassword(''); setCooldown(0); setError(null);
+  };
+
+  const requestRecovery = async () => {
+    const emailError = validateEmailInput(recoveryEmail);
+    if (emailError) { showError(emailError); return; }
+    setError(null);
+    setRecoveryResent(false);
+    try {
+      await onRequestPasswordReset(recoveryEmail);
+      setRecoveryEmail(recoveryEmail.trim().toLowerCase()); setRecoveryStep('verify');
+      setCooldown(DEFAULT_RESEND_COOLDOWN_SECONDS);
+    } catch (cause) {
+      const wait = (cause as { retryAfterSeconds?: number })?.retryAfterSeconds ?? extractCooldownSeconds(cause);
+      if (wait !== null && wait !== undefined) setCooldown(wait);
+      showError(cause instanceof Error ? cause.message : 'Couldn’t send a reset code. Please try again.');
+    }
+  };
+
+  const resendRecovery = async () => {
+    if (cooldown > 0) return;
+    setError(null);
+    setRecoveryResent(false);
+    try {
+      await onRequestPasswordReset(recoveryEmail);
+      setRecoveryCode(''); setRecoveryResent(true); setCooldown(DEFAULT_RESEND_COOLDOWN_SECONDS);
+      if (Platform.OS === 'ios') AccessibilityInfo.announceForAccessibility('New reset code sent.');
+    } catch (cause) {
+      const wait = (cause as { retryAfterSeconds?: number })?.retryAfterSeconds ?? extractCooldownSeconds(cause);
+      if (wait !== null && wait !== undefined) setCooldown(wait);
+      showError(cause instanceof Error ? cause.message : 'Couldn’t resend the code. Please try again.');
+    }
+  };
+
+  const submitRecovery = async () => {
+    const passwordError = validatePasswordInput(newPassword, 'recovery');
+    if (passwordError) { showError(passwordError); return; }
+    if (!recoveryInProgress && !recoveryCode) { showError('Enter your reset code.'); recoveryCodeInput.current?.focus(); return; }
+    setError(null);
+    try {
+      await onCompletePasswordReset(recoveryEmail, recoveryCode, newPassword);
+      setRecoveryStep(null); setRecoveryCode(''); setNewPassword(''); setPassword(''); setEmail(recoveryEmail); setMode('sign-in');
+    } catch (cause) { showError(cause instanceof Error ? cause.message : 'Couldn’t reset your password. Please try again.'); }
   };
 
   const signOut = async () => {
@@ -189,7 +282,10 @@ export default function AccountScreen({
         <Button
           testID="auth-modal-back"
           icon={({ size, color }) => <ArrowLeft size={size} color={color} />}
-          onPress={onBack}
+          onPress={() => {
+            if (recoveryInProgress) void onCancelPasswordReset();
+            onBack();
+          }}
           style={styles.back}
           labelStyle={styles.buttonLabel}
         >
@@ -197,12 +293,12 @@ export default function AccountScreen({
         </Button>
       )}
       <Text accessibilityRole="header" style={styles.heading}>
-        {signedIn || loading ? 'Account' : verificationEmail ? 'Verify your email' : creating ? 'Create an account' : 'Sign in'}
+        {(signedIn && !recoveryInProgress) || loading ? 'Account' : recoveryStep ? recoveryStep === 'request' ? 'Reset password' : 'Enter reset code' : verificationEmail ? 'Verify your email' : creating ? 'Create an account' : 'Sign in'}
       </Text>
 
       {loading ? (
         <ActivityIndicator accessibilityLabel="Loading account" color={colors.blue} />
-      ) : signedIn ? (
+      ) : signedIn && !recoveryInProgress ? (
         <View style={styles.card}>
           <Text style={styles.label}>Signed in as</Text>
           <Text testID="auth-account-email" style={styles.email}>{accountEmail}</Text>
@@ -223,8 +319,8 @@ export default function AccountScreen({
       ) : verificationEmail ? (
         <>
           <Text style={styles.copy} accessibilityLiveRegion="polite">
-            {codeResent ? 'New code sent. ' : ''}Enter the verification code emailed to{' '}
-            <Text style={styles.label}>{verificationEmail}</Text>.
+            {codeResent ? 'New code sent. ' : ''}
+            {verificationCopy ?? `Enter the verification code emailed to ${verificationEmail}.`}
           </Text>
           <View style={styles.card}>
             {errorMessage}
@@ -258,17 +354,49 @@ export default function AccountScreen({
             </Button>
             <Button
               testID="auth-resend-code"
-              disabled={disabled}
+              disabled={disabled || cooldown > 0}
               loading={pending === 'resend-code'}
               onPress={() => void resend()}
               contentStyle={styles.secondaryContent}
               labelStyle={styles.buttonLabel}
             >
-              Resend code
+              {cooldown > 0 ? `Resend code in ${cooldown}s` : 'Resend code'}
             </Button>
             <Button disabled={busy} onPress={leaveVerification} contentStyle={styles.secondaryContent} labelStyle={styles.buttonLabel}>
               Back to sign in
             </Button>
+          </View>
+        </>
+      ) : recoveryStep ? (
+        <>
+          <Text style={styles.copy} accessibilityLiveRegion="polite">
+            {recoveryStep === 'request'
+              ? 'Enter the email address for your account and we’ll send a reset code.'
+              : `${recoveryResent ? 'New reset code sent. ' : ''}Enter the reset code emailed to ${recoveryEmail}. ${cooldown > 0 ? `Resend available in ${cooldown}s.` : 'You can request another code if needed.'}`}
+          </Text>
+          <View style={styles.card}>
+            {errorMessage}
+            {recoveryStep === 'request' ? <TextInput mode="outlined" label="Email" accessibilityLabel="Recovery email" testID="auth-recovery-email-input" style={styles.input} outlineStyle={styles.inputOutline} disabled={disabled} value={recoveryEmail} onChangeText={setRecoveryEmail} keyboardType="email-address" autoCapitalize="none" autoComplete="email" /> : <>
+              {recoveryInProgress ? <Text style={styles.copy}>Code verified. Choose a new password to finish.</Text> : <TextInput ref={recoveryCodeInput} mode="outlined" label="Reset code" accessibilityLabel="Reset code" testID="auth-recovery-code-input" style={styles.input} outlineStyle={styles.inputOutline} disabled={disabled} value={recoveryCode} onChangeText={value => setRecoveryCode(value.replace(/\D/g, ''))} keyboardType="number-pad" autoComplete="one-time-code" />}
+              <TextInput
+                mode="outlined"
+                label="New password"
+                accessibilityLabel="New password"
+                testID="auth-recovery-password-input"
+                style={styles.input}
+                outlineStyle={styles.inputOutline}
+                disabled={disabled}
+                value={newPassword}
+                onChangeText={setNewPassword}
+                secureTextEntry
+                autoComplete={Platform.OS === 'ios' ? 'off' : 'new-password'}
+                textContentType={Platform.OS === 'ios' ? 'oneTimeCode' : undefined}
+                autoCapitalize="none"
+              />
+            </>}
+            <Button mode="contained" testID={recoveryStep === 'request' ? 'auth-recovery-send' : 'auth-recovery-submit'} disabled={disabled} loading={pending === (recoveryStep === 'request' ? 'request-recovery' : 'reset-password')} onPress={() => void (recoveryStep === 'request' ? requestRecovery() : submitRecovery())} style={styles.button} contentStyle={styles.buttonContent} labelStyle={styles.buttonLabel}>{recoveryStep === 'request' ? 'Send reset code' : 'Reset password'}</Button>
+            {recoveryStep === 'verify' && <Button testID="auth-recovery-resend" disabled={disabled || cooldown > 0} loading={pending === 'request-recovery'} onPress={() => void resendRecovery()} contentStyle={styles.secondaryContent} labelStyle={styles.buttonLabel}>{cooldown > 0 ? `Resend code in ${cooldown}s` : 'Resend code'}</Button>}
+            <Button testID="auth-recovery-back" disabled={busy} onPress={() => void backToSignIn()} contentStyle={styles.secondaryContent} labelStyle={styles.buttonLabel}>Back to sign in</Button>
           </View>
         </>
       ) : (
@@ -313,11 +441,23 @@ export default function AccountScreen({
               onChangeText={setPassword}
               secureTextEntry
               autoCapitalize="none"
-              autoComplete={creating ? 'new-password' : 'current-password'}
+              autoComplete={creating ? (Platform.OS === 'ios' ? 'off' : 'new-password') : 'current-password'}
+              textContentType={Platform.OS === 'ios' ? (creating ? 'oneTimeCode' : 'password') : undefined}
               autoCorrect={false}
               returnKeyType="done"
               onSubmitEditing={() => void submit()}
             />
+            {!creating && (
+              <Button
+                testID="auth-forgot-password"
+                disabled={busy}
+                onPress={openRecovery}
+                contentStyle={styles.secondaryContent}
+                labelStyle={styles.buttonLabel}
+              >
+                Forgot password?
+              </Button>
+            )}
             <Button
               mode="contained"
               testID="auth-submit"
