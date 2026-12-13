@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AccessibilityInfo,
-  ActionSheetIOS,
   ActivityIndicator,
   Image,
   Keyboard,
   KeyboardAvoidingView,
+  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -15,6 +15,9 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import DateTimePicker, {
+  type DateTimePickerEvent,
+} from '@react-native-community/datetimepicker';
 import * as Haptics from 'expo-haptics';
 import {
   AlertCircle,
@@ -30,21 +33,22 @@ import {
   MailCheck,
   MapPin,
   MessageCircle,
-  Plus,
   RefreshCw,
+  Search,
   Video,
 } from 'lucide-react-native';
 import { Calendar } from 'react-native-calendars';
 import type { MarkedDates, Theme } from 'react-native-calendars/src/types';
-import { List, TouchableRipple } from 'react-native-paper';
+import OperatingAreaMap from './components/OperatingAreaMap';
 import { colors } from './data';
 import { LiquidGlassGroup, LiquidGlassSurface } from './lib/liquidGlass';
-import { BANK_TRANSFER_DETAILS } from './lib/bankTransfer';
+import { BANK_TRANSFER_DETAILS, type PlatformBankSettings } from './lib/bankTransfer';
 import {
   createBooking,
-  fetchAvailableSlots,
+  fetchAssistantAvailability,
+  fetchPlatformBankSettings,
   sendBookingConfirmationEmail,
-  type AvailabilitySlot,
+  type AssistantAvailabilityData,
   type BookingRecord,
   type EmailConfirmationResult,
   type HelperOffering,
@@ -52,7 +56,19 @@ import {
   type MeetingMode,
 } from './lib/bookingApi';
 import {
+  buildIsoRangeForKstSelection,
+  calculateBookingPriceKrw,
+  computeAvailableDays,
+  DEFAULT_HORIZON_DAYS,
+  findMatchingOrNearestStartOption,
+  kstDateKeyFromDate,
+  kstDateKeyToUtcMs,
+  type AvailableDay,
+  type StartTimeOption,
+} from './lib/bookingSchedule';
+import {
   formatApproxHomeCurrency,
+  formatDuration,
   formatKrw,
   formatKstDateChip,
   formatKstFullDate,
@@ -60,6 +76,10 @@ import {
   formatKstTimeShort,
   formatMeetingMode,
 } from './lib/format';
+import {
+  searchKoreaAddresses,
+  type KoreaAddressSuggestion,
+} from './lib/operatingArea';
 import { useCurrency } from './lib/currency';
 import type { BookingSession } from './lib/supabase';
 
@@ -77,13 +97,10 @@ export type BookingFlowProps = {
 
 type Step = 'slot' | 'confirm' | 'confirmed';
 
-type DateGroup = {
-  dateKey: string;
-  chip: ReturnType<typeof formatKstDateChip>;
-  slots: AvailabilitySlot[];
-};
-
 const meetingModeIcons = { in_person: MapPin, video: Video, chat: MessageCircle };
+
+const DEFAULT_BUSAN_LAT = 35.1587;
+const DEFAULT_BUSAN_LNG = 129.1003;
 
 const calendarTheme: Theme = {
   backgroundColor: colors.white,
@@ -105,18 +122,35 @@ const calendarTheme: Theme = {
   selectedDotColor: colors.white,
 };
 
+function minutesToLocalPickerDate(totalMinutes: number): Date {
+  const safe = Math.max(0, Math.min(1410, Math.round(totalMinutes / 30) * 30));
+  return new Date(2026, 0, 1, Math.floor(safe / 60), safe % 60, 0, 0);
+}
+
+function localPickerDateToMinutes(date: Date): number {
+  const raw = date.getHours() * 60 + date.getMinutes();
+  return Math.max(0, Math.min(1410, Math.round(raw / 30) * 30));
+}
+
 function ListingContext({
   helper,
   offering,
-  approxPrice,
+  hourlyRateKrw,
+  durationMinutes,
+  totalPriceKrw,
+  approxTotalPrice,
   schedule,
 }: {
   helper: HelperProfile;
   offering: HelperOffering;
-  approxPrice: string | null;
+  hourlyRateKrw: number;
+  durationMinutes: number;
+  totalPriceKrw: number;
+  approxTotalPrice: string | null;
   schedule?: { date: string; time: string; mode: MeetingMode };
 }) {
   const ModeIcon = schedule ? meetingModeIcons[schedule.mode] : null;
+  const areaLabel = helper.publicAreaLabel || `${helper.area}, ${helper.city}`;
 
   return (
     <View style={styles.pinnedContext}>
@@ -129,15 +163,19 @@ function ListingContext({
           />
           <View style={styles.summaryBody}>
             <Text style={styles.summaryService}>{offering.serviceName}</Text>
-            <Text style={styles.summaryMeta}>{helper.name} · {offering.durationMinutes} min</Text>
+            <Text style={styles.summaryMeta}>
+              {helper.name} · {formatKrw(hourlyRateKrw)}/hr · {formatDuration(durationMinutes)}
+            </Text>
             <View style={styles.areaLabel}>
               <MapPin size={11} color={colors.blue} strokeWidth={2} />
-              <Text style={styles.areaText}>{helper.area}, Busan</Text>
+              <Text style={styles.areaText} numberOfLines={1}>
+                {areaLabel}
+              </Text>
             </View>
           </View>
           <View style={styles.summaryPrice}>
-            <Text style={styles.summaryAmount}>{formatKrw(offering.priceKrw)}</Text>
-            {approxPrice ? <Text style={styles.detailApprox}>{approxPrice}</Text> : null}
+            <Text style={styles.summaryAmount}>{formatKrw(totalPriceKrw)}</Text>
+            {approxTotalPrice ? <Text style={styles.detailApprox}>{approxTotalPrice}</Text> : null}
           </View>
         </View>
         {schedule && ModeIcon ? (
@@ -161,33 +199,6 @@ function ListingContext({
   );
 }
 
-function SuggestionChip({
-  label,
-  selected,
-  onPress,
-}: {
-  label: string;
-  selected: boolean;
-  onPress: () => void;
-}) {
-  const Icon = selected ? Check : Plus;
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityState={{ selected }}
-      onPress={onPress}
-      style={({ pressed }) => [
-        styles.suggestionChip,
-        selected && styles.suggestionChipSelected,
-        pressed && styles.pressed,
-      ]}
-    >
-      <Icon size={13} color={selected ? colors.white : colors.blue} />
-      <Text style={[styles.suggestionText, selected && styles.suggestionTextSelected]}>{label}</Text>
-    </Pressable>
-  );
-}
-
 export default function BookingFlow({
   helper,
   offering,
@@ -205,19 +216,31 @@ export default function BookingFlow({
   const mountedRef = useRef(true);
   const meetingLocationInputRef = useRef<TextInput>(null);
   const handledResumeTokenRef = useRef(resumeSubmitToken);
+  const addressAbortRef = useRef<AbortController | null>(null);
 
   const [step, setStep] = useState<Step>('slot');
-  const [slots, setSlots] = useState<AvailabilitySlot[]>([]);
-  const [loadingSlots, setLoadingSlots] = useState(true);
-  const [slotsError, setSlotsError] = useState<string | null>(null);
+  const [availabilityData, setAvailabilityData] = useState<AssistantAvailabilityData | null>(null);
+  const [loadingAvailability, setLoadingAvailability] = useState(true);
+  const [availabilityError, setAvailabilityError] = useState<string | null>(null);
+
+  const [bankSettings, setBankSettings] = useState<PlatformBankSettings>(BANK_TRANSFER_DETAILS);
 
   const [selectedDateKey, setSelectedDateKey] = useState<string | null>(null);
-  const [selectedSlotId, setSelectedSlotId] = useState<string | null>(null);
+  const [selectedStartMinute, setSelectedStartMinute] = useState<number | null>(null);
+  const [selectedDurationMinutes, setSelectedDurationMinutes] = useState<number>(60);
+  const [timePickerOpen, setTimePickerOpen] = useState(false);
+  const [iosPickerDraft, setIosPickerDraft] = useState<Date>(() => minutesToLocalPickerDate(600));
+  const [timePickerHint, setTimePickerHint] = useState<string | null>(null);
+
   const [meetingMode, setMeetingMode] = useState<MeetingMode>(
     offering.meetingModes[0] ?? 'in_person',
   );
   const [meetingLocation, setMeetingLocation] = useState('');
   const [meetingLocationError, setMeetingLocationError] = useState<string | null>(null);
+  const [addressQuery, setAddressQuery] = useState('');
+  const [addressSuggestions, setAddressSuggestions] = useState<KoreaAddressSuggestion[]>([]);
+  const [searchingAddress, setSearchingAddress] = useState(false);
+  const [addressSearched, setAddressSearched] = useState(false);
 
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -231,79 +254,137 @@ export default function BookingFlow({
     [offering.meetingModes],
   );
 
+  const hourlyRateKrw = offering.priceKrw || helper.hourlyRateKrw;
+  const helperFirstName = helper.name.trim().split(/\s+/)[0] || helper.name;
+
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      addressAbortRef.current?.abort();
     };
   }, []);
 
-  const loadSlots = useCallback(async () => {
-    setLoadingSlots(true);
-    setSlotsError(null);
+  useEffect(() => {
+    let active = true;
+    void fetchPlatformBankSettings().then((settings) => {
+      if (active && mountedRef.current) {
+        setBankSettings(settings);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const loadAvailability = useCallback(async () => {
+    setLoadingAvailability(true);
+    setAvailabilityError(null);
+    setTimePickerHint(null);
     try {
-      const loaded = await fetchAvailableSlots(helper.id);
+      const loaded = await fetchAssistantAvailability(helper.id, DEFAULT_HORIZON_DAYS);
       if (!mountedRef.current) return;
-      setSlots(loaded);
-      setSelectedSlotId(null);
-      setSelectedDateKey(loaded[0]?.dateKey ?? null);
+      setAvailabilityData(loaded);
+      const computed = computeAvailableDays({
+        weeklyWindows: loaded.weeklyWindows,
+        exclusions: loaded.exclusions,
+        busyIntervals: loaded.busyIntervals,
+        legacySlots: loaded.legacySlots,
+        horizonDays: DEFAULT_HORIZON_DAYS,
+      });
+      const firstDay = computed[0] ?? null;
+      const firstOption = firstDay?.startOptions[0] ?? null;
+      setSelectedDateKey(firstDay?.dateKey ?? null);
+      setSelectedStartMinute(firstOption?.startMinute ?? null);
+      if (firstOption) {
+        setSelectedDurationMinutes(
+          firstOption.availableDurations.includes(60)
+            ? 60
+            : firstOption.availableDurations[0] ?? 30,
+        );
+      }
     } catch (error) {
       if (!mountedRef.current) return;
       const message =
         error instanceof Error ? error.message : 'Unable to load available times right now.';
-      setSlotsError(message);
+      setAvailabilityError(message);
     } finally {
       if (mountedRef.current) {
-        setLoadingSlots(false);
+        setLoadingAvailability(false);
       }
     }
   }, [helper.id]);
 
   useEffect(() => {
-    void loadSlots();
-  }, [loadSlots]);
+    void loadAvailability();
+  }, [loadAvailability]);
 
   useEffect(() => {
     const announcement =
       step === 'slot'
-        ? `Choose a time with ${helper.name}`
+        ? `Choose a time and duration with ${helper.name}`
         : step === 'confirm'
-          ? 'Confirm booking and bank transfer details'
+          ? 'Review booking details and meeting location'
           : 'Booking saved. Reservation requested.';
     AccessibilityInfo.announceForAccessibility(announcement);
   }, [helper.name, step]);
 
-  const dateGroups = useMemo<DateGroup[]>(() => {
-    const map = new Map<string, AvailabilitySlot[]>();
-    for (const slot of slots) {
-      const list = map.get(slot.dateKey);
-      if (list) {
-        list.push(slot);
-      } else {
-        map.set(slot.dateKey, [slot]);
-      }
-    }
-    return Array.from(map.entries()).map(([dateKey, groupSlots]) => ({
-      dateKey,
-      chip: formatKstDateChip(groupSlots[0].startsAt),
-      slots: groupSlots,
-    }));
-  }, [slots]);
+  const availableDays = useMemo<AvailableDay[]>(() => {
+    if (!availabilityData) return [];
+    return computeAvailableDays({
+      weeklyWindows: availabilityData.weeklyWindows,
+      exclusions: availabilityData.exclusions,
+      busyIntervals: availabilityData.busyIntervals,
+      legacySlots: availabilityData.legacySlots,
+      horizonDays: DEFAULT_HORIZON_DAYS,
+    });
+  }, [availabilityData]);
 
-  const activeDateGroup = useMemo(
-    () => dateGroups.find((group) => group.dateKey === selectedDateKey) ?? dateGroups[0] ?? null,
-    [dateGroups, selectedDateKey],
+  const activeDay = useMemo(
+    () => availableDays.find((day) => day.dateKey === selectedDateKey) ?? availableDays[0] ?? null,
+    [availableDays, selectedDateKey],
   );
-  const activeDateKey = activeDateGroup?.dateKey;
-  const slotCount = activeDateGroup?.slots.length ?? 0;
+  const activeDateKey = activeDay?.dateKey ?? null;
+
+  const selectedStartOption = useMemo<StartTimeOption | null>(() => {
+    if (!activeDay || selectedStartMinute === null) return null;
+    return activeDay.startOptions.find((opt) => opt.startMinute === selectedStartMinute) ?? null;
+  }, [activeDay, selectedStartMinute]);
+
+  // Keep selectedDurationMinutes valid when switching start times.
+  useEffect(() => {
+    if (!selectedStartOption) return;
+    if (!selectedStartOption.availableDurations.includes(selectedDurationMinutes)) {
+      const nextDuration = selectedStartOption.availableDurations.includes(60)
+        ? 60
+        : selectedStartOption.availableDurations[selectedStartOption.availableDurations.length - 1] ?? 30;
+      setSelectedDurationMinutes(nextDuration);
+    }
+  }, [selectedStartOption, selectedDurationMinutes]);
+
+  const selectedRange = useMemo(() => {
+    if (!activeDateKey || !selectedStartOption) return null;
+    return buildIsoRangeForKstSelection(
+      activeDateKey,
+      selectedStartOption.startMinute,
+      selectedDurationMinutes,
+    );
+  }, [activeDateKey, selectedStartOption, selectedDurationMinutes]);
+
+  const totalPriceKrw = useMemo(
+    () => calculateBookingPriceKrw(hourlyRateKrw, selectedDurationMinutes),
+    [hourlyRateKrw, selectedDurationMinutes],
+  );
+  const approxTotalPrice = formatApproxHomeCurrency(totalPriceKrw, currency);
+  const approxHourlyRate = formatApproxHomeCurrency(hourlyRateKrw, currency);
 
   const { markedDates, availableDateKeys } = useMemo(() => {
-    const markedDates: MarkedDates = {};
-    const availableDateKeys = new Set<string>();
-    for (const { dateKey } of dateGroups) {
-      const isSelected = dateKey === activeDateKey;
-      availableDateKeys.add(dateKey);
-      markedDates[dateKey] = {
+    const nextMarked: MarkedDates = {};
+    const nextKeys = new Set<string>();
+    for (const day of availableDays) {
+      const isSelected = day.dateKey === activeDateKey;
+      nextKeys.add(day.dateKey);
+      nextMarked[day.dateKey] = {
         disabled: false,
         disableTouchEvent: false,
         marked: true,
@@ -314,58 +395,99 @@ export default function BookingFlow({
       };
     }
 
-    // The calendar gives today's local date priority over disabledByDefault.
-    const today = new Date();
-    const month = String(today.getMonth() + 1).padStart(2, '0');
-    const day = String(today.getDate()).padStart(2, '0');
-    const todayKey = `${today.getFullYear()}-${month}-${day}`;
-    if (!availableDateKeys.has(todayKey)) {
-      markedDates[todayKey] = { disabled: true, disableTouchEvent: true };
+    const todayKey = kstDateKeyFromDate(new Date());
+    if (!nextKeys.has(todayKey)) {
+      nextMarked[todayKey] = { disabled: true, disableTouchEvent: true };
     }
 
-    return { markedDates, availableDateKeys };
-  }, [activeDateKey, dateGroups]);
+    return { markedDates: nextMarked, availableDateKeys: nextKeys };
+  }, [activeDateKey, availableDays]);
 
-  const selectedSlot = useMemo(
-    () => slots.find((slot) => slot.id === selectedSlotId) ?? null,
-    [slots, selectedSlotId],
-  );
-
-  const helperFirstName = helper.name.trim().split(/\s+/)[0] || helper.name;
-  const approxOfferingPrice = formatApproxHomeCurrency(offering.priceKrw, currency);
+  const activeDateChip = useMemo(() => {
+    if (!activeDateKey) return null;
+    return formatKstDateChip(new Date(kstDateKeyToUtcMs(activeDateKey, 540)).toISOString());
+  }, [activeDateKey]);
 
   const handleSelectDate = (dateKey: string) => {
     if (dateKey === selectedDateKey) return;
     void Haptics.selectionAsync();
     setSelectedDateKey(dateKey);
-    setSelectedSlotId(null);
+    setTimePickerHint(null);
+    const nextDay = availableDays.find((day) => day.dateKey === dateKey);
+    const firstOption = nextDay?.startOptions[0] ?? null;
+    setSelectedStartMinute(firstOption?.startMinute ?? null);
+    if (firstOption) {
+      setSelectedDurationMinutes(
+        firstOption.availableDurations.includes(60)
+          ? 60
+          : firstOption.availableDurations[0] ?? 30,
+      );
+    }
   };
 
-  const handleSelectSlot = (slotId: string) => {
-    if (slotId !== selectedSlotId) {
+  const handleSelectStartOption = (option: StartTimeOption) => {
+    if (option.startMinute !== selectedStartMinute) {
       void Haptics.selectionAsync();
     }
-    setSelectedSlotId(slotId);
+    setSelectedStartMinute(option.startMinute);
+    setTimePickerHint(null);
   };
 
-  const openTimePicker = () => {
-    if (!activeDateGroup) return;
-    const availableSlots = activeDateGroup.slots;
-    const labels = availableSlots.map(
-      (slot) => `${formatKstTimeShort(slot.startsAt, slot.endsAt)} KST`,
+  const handleSelectDuration = (minutes: number) => {
+    if (minutes !== selectedDurationMinutes) {
+      void Haptics.selectionAsync();
+      setSelectedDurationMinutes(minutes);
+    }
+  };
+
+  const applyPickedTimeDate = (pickedDate: Date) => {
+    if (!activeDay || activeDay.startOptions.length === 0) return;
+    const pickedMinutes = localPickerDateToMinutes(pickedDate);
+    const { exact, nearest } = findMatchingOrNearestStartOption(
+      activeDay.startOptions,
+      pickedMinutes,
     );
-    ActionSheetIOS.showActionSheetWithOptions(
-      {
-        title: 'Available times',
-        message: activeDateGroup.chip.label,
-        options: [...labels, 'Cancel'],
-        cancelButtonIndex: labels.length,
-      },
-      (index) => {
-        const slot = availableSlots[index];
-        if (mountedRef.current && slot) handleSelectSlot(slot.id);
-      },
-    );
+    if (exact) {
+      setSelectedStartMinute(exact.startMinute);
+      setTimePickerHint(null);
+    } else if (nearest) {
+      setSelectedStartMinute(nearest.startMinute);
+      setTimePickerHint(`Snapped to nearest open time (${nearest.label} KST).`);
+    }
+  };
+
+  const openNativeTimePicker = () => {
+    if (!activeDay || activeDay.startOptions.length === 0) return;
+    void Haptics.selectionAsync();
+    const initialMinutes = selectedStartMinute ?? activeDay.startOptions[0].startMinute;
+    if (Platform.OS === 'web') {
+      const currentIdx = activeDay.startOptions.findIndex(
+        (opt) => opt.startMinute === initialMinutes,
+      );
+      const nextIdx = (currentIdx + 1) % activeDay.startOptions.length;
+      handleSelectStartOption(activeDay.startOptions[nextIdx]);
+      return;
+    }
+    setIosPickerDraft(minutesToLocalPickerDate(initialMinutes));
+    setTimePickerOpen(true);
+  };
+
+  const handleNativePickerChange = (event: DateTimePickerEvent, selectedDate?: Date) => {
+    if (Platform.OS === 'android') {
+      setTimePickerOpen(false);
+      if (event.type === 'set' && selectedDate) {
+        applyPickedTimeDate(selectedDate);
+      }
+      return;
+    }
+    if (selectedDate) {
+      setIosPickerDraft(selectedDate);
+    }
+  };
+
+  const handleConfirmIosPicker = () => {
+    applyPickedTimeDate(iosPickerDraft);
+    setTimePickerOpen(false);
   };
 
   const handleSelectMode = (mode: MeetingMode) => {
@@ -379,23 +501,52 @@ export default function BookingFlow({
   };
 
   const handleContinue = () => {
-    if (!selectedSlot) return;
+    if (!selectedStartOption || !selectedRange) return;
     setSubmitError(null);
     setMeetingLocationError(null);
     setStep('confirm');
   };
 
-  const handleSelectMeetingLocation = (spot: string) => {
+  const runAddressSearch = useCallback(async (queryText: string) => {
+    const trimmed = queryText.trim();
+    addressAbortRef.current?.abort();
+    const controller = new AbortController();
+    addressAbortRef.current = controller;
+    setSearchingAddress(true);
+    try {
+      const results = await searchKoreaAddresses(trimmed, { signal: controller.signal });
+      if (!mountedRef.current || controller.signal.aborted) return;
+      setAddressSuggestions(results);
+      setAddressSearched(true);
+    } catch {
+      if (!mountedRef.current || controller.signal.aborted) return;
+      setAddressSuggestions([]);
+      setAddressSearched(true);
+    } finally {
+      if (mountedRef.current && !controller.signal.aborted) {
+        setSearchingAddress(false);
+      }
+    }
+  }, []);
+
+  const handleSelectAddressSuggestion = (suggestion: KoreaAddressSuggestion) => {
     void Haptics.selectionAsync();
-    setMeetingLocation(spot);
+    const chosen = suggestion.fullAddress.trim() || suggestion.publicAreaLabel;
+    setMeetingLocation(chosen);
+    setAddressQuery(chosen);
+    setAddressSuggestions([]);
+    setAddressSearched(false);
     setMeetingLocationError(null);
+    Keyboard.dismiss();
   };
 
   const handleSubmitBooking = async () => {
-    if (!selectedSlot || submitting) return;
+    if (!selectedStartOption || !selectedRange || submitting) return;
     const trimmedLocation = meetingLocation.trim();
     if (meetingMode === 'in_person' && !trimmedLocation) {
-      setMeetingLocationError('Please enter a proposed meeting spot for your in-person session.');
+      setMeetingLocationError(
+        'Please search or enter a proposed meeting address for your in-person session.',
+      );
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
       meetingLocationInputRef.current?.focus();
       return;
@@ -408,17 +559,21 @@ export default function BookingFlow({
     setSubmitting(true);
     setSubmitError(null);
     try {
-      const created = await createBooking({
-        helperId: helper.id,
-        serviceId: offering.serviceId,
-        helperServiceId: offering.id,
-        slotId: selectedSlot.id,
-        startsAt: selectedSlot.startsAt,
-        endsAt: selectedSlot.endsAt,
-        priceKrw: offering.priceKrw,
-        meetingMode,
-        meetingLocation: meetingMode === 'in_person' ? trimmedLocation : undefined,
-      }, session);
+      const created = await createBooking(
+        {
+          helperId: helper.id,
+          serviceId: offering.serviceId,
+          helperServiceId: offering.id,
+          slotId: selectedStartOption.legacySlotId,
+          startsAt: selectedRange.startsAt,
+          endsAt: selectedRange.endsAt,
+          durationMinutes: selectedDurationMinutes,
+          priceKrw: totalPriceKrw,
+          meetingMode,
+          meetingLocation: meetingMode === 'in_person' ? trimmedLocation : undefined,
+        },
+        session,
+      );
       if (!mountedRef.current || session.signal.aborted) return;
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       onBookingCreated(created);
@@ -463,10 +618,14 @@ export default function BookingFlow({
   const handlePickAnotherTime = () => {
     setSubmitError(null);
     setMeetingLocationError(null);
-    setSelectedSlotId(null);
+    setSelectedStartMinute(null);
     setStep('slot');
-    void loadSlots();
+    void loadAvailability();
   };
+
+  const mapLat = helper.publicAreaLat ?? DEFAULT_BUSAN_LAT;
+  const mapLng = helper.publicAreaLng ?? DEFAULT_BUSAN_LNG;
+  const mapAreaLabel = helper.publicAreaLabel || `${helper.area}, ${helper.city}`;
 
   if (step === 'confirmed' && confirmedBooking) {
     const approxConfirmedPrice = formatApproxHomeCurrency(
@@ -481,7 +640,7 @@ export default function BookingFlow({
             styles.confirmedContent,
             {
               paddingTop: insets.top + 24,
-              paddingBottom: bottomInset + 144,
+              paddingBottom: bottomInset + 160,
             },
           ]}
           showsVerticalScrollIndicator={false}
@@ -493,7 +652,8 @@ export default function BookingFlow({
             <Text style={styles.heroEyebrow}>BOOKING SAVED</Text>
             <Text style={styles.heroTitle}>Reservation requested</Text>
             <Text style={styles.heroSubtitle}>
-              Your booking is saved. Send the bank transfer below to complete payment.
+              Your booking is saved. Send the bank transfer below so K-Assist can verify your
+              payment.
             </Text>
             {session && !session.isAnonymous && session.email?.trim() && emailConfirmation !== 'idle' ? (
               <View
@@ -542,9 +702,9 @@ export default function BookingFlow({
               <Text style={styles.detailValue}>{confirmedBooking.service.name}</Text>
             </View>
             <View style={styles.detailRow}>
-              <Text style={styles.detailLabel}>Helper</Text>
+              <Text style={styles.detailLabel}>Assistant</Text>
               <Text style={styles.detailValue}>
-                {helper.name} · {helper.area}
+                {helper.name} · {mapAreaLabel}
               </Text>
             </View>
             <View style={styles.detailRow}>
@@ -554,9 +714,19 @@ export default function BookingFlow({
               </Text>
             </View>
             <View style={styles.detailRow}>
-              <Text style={styles.detailLabel}>Time</Text>
+              <Text style={styles.detailLabel}>Time & duration</Text>
               <Text style={styles.detailValue}>
-                {formatKstTimeRange(confirmedBooking.scheduledStart, confirmedBooking.scheduledEnd)}
+                {formatKstTimeRange(
+                  confirmedBooking.scheduledStart,
+                  confirmedBooking.scheduledEnd,
+                )}{' '}
+                ({formatDuration(confirmedBooking.durationMinutes)})
+              </Text>
+            </View>
+            <View style={styles.detailRow}>
+              <Text style={styles.detailLabel}>Hourly rate</Text>
+              <Text style={styles.detailValue}>
+                {formatKrw(confirmedBooking.hourlyRateKrw)} / hr
               </Text>
             </View>
             <View style={styles.detailRow}>
@@ -567,14 +737,14 @@ export default function BookingFlow({
             </View>
             {confirmedBooking.meetingMode === 'in_person' ? (
               <View style={styles.detailRow}>
-                <Text style={styles.detailLabel}>Meeting spot</Text>
+                <Text style={styles.detailLabel}>Meeting address</Text>
                 <Text style={styles.detailValue}>
                   {confirmedBooking.meetingLocation?.trim() || meetingLocation.trim()}
                 </Text>
               </View>
             ) : null}
             <View style={[styles.detailRow, styles.detailRowLast]}>
-              <Text style={styles.detailLabel}>Amount</Text>
+              <Text style={styles.detailLabel}>Total amount</Text>
               <View style={styles.priceStackRight}>
                 <Text style={styles.detailValueStrong}>
                   {formatKrw(confirmedBooking.quotedPriceKrw)}
@@ -586,29 +756,29 @@ export default function BookingFlow({
             </View>
           </View>
 
-          <View style={styles.card}>
+          <View style={styles.card} testID="booking-confirmed-bank-card">
             <View style={styles.bankHeaderRow}>
               <View style={styles.bankIconWrap}>
                 <Landmark size={18} color={colors.blue} strokeWidth={1.8} />
               </View>
-              <Text style={styles.cardHeadingInline}>Bank transfer instructions</Text>
+              <Text style={styles.cardHeadingInline}>K-Assist bank transfer instructions</Text>
             </View>
             <View style={styles.detailRow}>
               <Text style={styles.detailLabel}>Bank</Text>
-              <Text style={styles.detailValue}>{BANK_TRANSFER_DETAILS.bankName}</Text>
+              <Text style={styles.detailValue}>{bankSettings.bankName}</Text>
             </View>
             <View style={styles.detailRow}>
               <Text style={styles.detailLabel}>Account number</Text>
               <Text style={styles.detailValue} selectable>
-                {BANK_TRANSFER_DETAILS.accountNumber}
+                {bankSettings.accountNumber}
               </Text>
             </View>
             <View style={styles.detailRow}>
               <Text style={styles.detailLabel}>Account holder</Text>
-              <Text style={styles.detailValue}>{BANK_TRANSFER_DETAILS.accountHolder}</Text>
+              <Text style={styles.detailValue}>{bankSettings.accountHolder}</Text>
             </View>
             <View style={[styles.detailRow, styles.detailRowLast]}>
-              <Text style={styles.detailLabel}>Amount</Text>
+              <Text style={styles.detailLabel}>Exact amount</Text>
               <View style={styles.priceStackRight}>
                 <Text style={styles.detailValueStrong}>
                   {formatKrw(confirmedBooking.quotedPriceKrw)}
@@ -624,24 +794,40 @@ export default function BookingFlow({
                 {confirmedBooking.referenceCode}
               </Text>
               <Text style={styles.memoHint}>
-                Enter this exact code as your bank transfer memo so we can match your payment.
+                {bankSettings.note}
               </Text>
             </View>
           </View>
         </ScrollView>
 
-        <LiquidGlassGroup pointerEvents="box-none" spacing={8} style={[styles.bottomStack, { bottom: bottomInset }]}>
-          <LiquidGlassSurface isInteractive tintColor="#2E6FF229" style={styles.confirmedAction}>
+        <LiquidGlassGroup
+          pointerEvents="box-none"
+          spacing={8}
+          style={[styles.bottomStack, { bottom: bottomInset }]}
+        >
+          <LiquidGlassSurface
+            glassEffectStyle="regular"
+            isInteractive
+            tintColor="#2E6FF229"
+            style={styles.confirmedAction}
+            fallbackStyle={styles.confirmedPrimaryFallback}
+          >
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="View My bookings"
               onPress={onViewBookings}
               style={({ pressed }) => [styles.confirmedButton, pressed && styles.pressed]}
             >
-              <Text style={[styles.secondaryButtonText, styles.confirmedPrimaryText]}>View My bookings</Text>
+              <Text style={[styles.secondaryButtonText, styles.confirmedPrimaryText]}>
+                View My bookings
+              </Text>
             </Pressable>
           </LiquidGlassSurface>
-          <LiquidGlassSurface isInteractive style={styles.confirmedAction}>
+          <LiquidGlassSurface
+            glassEffectStyle="regular"
+            isInteractive
+            style={styles.confirmedAction}
+          >
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Back to services"
@@ -656,23 +842,18 @@ export default function BookingFlow({
     );
   }
 
-  if (step === 'confirm' && selectedSlot) {
-    const date = formatKstFullDate(selectedSlot.startsAt);
-    const time = formatKstTimeRange(selectedSlot.startsAt, selectedSlot.endsAt);
+  if (step === 'confirm' && selectedStartOption && selectedRange) {
+    const date = formatKstFullDate(selectedRange.startsAt);
+    const time = formatKstTimeRange(selectedRange.startsAt, selectedRange.endsAt);
     const location = meetingLocation.trim();
     const modeLabel = formatMeetingMode(meetingMode).toLowerCase();
-    const meeting = meetingMode === 'in_person'
-      ? (location ? `in person at ${location}` : 'in person')
-      : `by ${modeLabel}`;
-    const proposalMessage =
-      `Hi ${helperFirstName} — I'd like to book ${offering.serviceName} on ${date} (${time}), ${meeting}.`;
-    const area = helper.area.trim();
-    const suggestedSpots = [...new Set([
-      'Seomyeon Station',
-      'Haeundae Station',
-      ...(area ? [`Cafe near ${area}`] : []),
-      'Gwangan Station',
-    ])];
+    const meeting =
+      meetingMode === 'in_person'
+        ? location
+          ? `in person at ${location}`
+          : 'in person'
+        : `online (${modeLabel})`;
+    const proposalMessage = `Hi ${helperFirstName} — I'd like to book ${offering.serviceName} for ${formatDuration(selectedDurationMinutes)} on ${date} (${time}), ${meeting}.`;
 
     return (
       <View style={styles.screen} accessibilityViewIsModal>
@@ -700,7 +881,10 @@ export default function BookingFlow({
         <ListingContext
           helper={helper}
           offering={offering}
-          approxPrice={approxOfferingPrice}
+          hourlyRateKrw={hourlyRateKrw}
+          durationMinutes={selectedDurationMinutes}
+          totalPriceKrw={totalPriceKrw}
+          approxTotalPrice={approxTotalPrice}
           schedule={{ date, time, mode: meetingMode }}
         />
 
@@ -711,7 +895,7 @@ export default function BookingFlow({
           <View style={styles.flex}>
             <ScrollView
               style={styles.scroll}
-              contentContainerStyle={[styles.content, { paddingBottom: bottomInset + 88 }]}
+              contentContainerStyle={[styles.content, { paddingBottom: bottomInset + 116 }]}
               keyboardDismissMode="on-drag"
               keyboardShouldPersistTaps="handled"
               showsVerticalScrollIndicator={false}
@@ -735,43 +919,130 @@ export default function BookingFlow({
 
               {meetingMode === 'in_person' ? (
                 <View style={[styles.card, styles.fieldCard]}>
+                  <View style={styles.areaPreviewBlock}>
+                    <Text style={styles.cardHeading}>Assistant operating area</Text>
+                    <OperatingAreaMap
+                      lat={mapLat}
+                      lng={mapLng}
+                      radiusKm={helper.operatingRadiusKm}
+                      label={mapAreaLabel}
+                      height={164}
+                      privacyCaption="Approximate operating area. Exact home address is never shown."
+                      testID="booking-operating-area-map"
+                    />
+                  </View>
+
                   <View style={styles.inputGroup}>
                     <View style={styles.inputHeaderRow}>
-                      <Text style={styles.inputLabel}>Meeting spot</Text>
+                      <Text style={styles.inputLabel}>Meeting address</Text>
                       <View style={styles.requiredBadge}>
                         <Text style={styles.requiredBadgeText}>Required</Text>
                       </View>
                     </View>
-                    <View style={styles.suggestionRow}>
-                      {suggestedSpots.map(spot => (
-                        <SuggestionChip
-                          key={spot}
-                          label={spot}
-                          selected={location.toLowerCase() === spot.toLowerCase()}
-                          onPress={() => handleSelectMeetingLocation(spot)}
-                        />
-                      ))}
+                    <Text style={styles.addressHelperText}>
+                      Search a station, landmark, or Korean address inside {helperFirstName}’s
+                      operating zone, or enter your exact meeting spot below.
+                    </Text>
+
+                    <View style={styles.addressSearchRow}>
+                      <TextInput
+                        ref={meetingLocationInputRef}
+                        testID="booking-meeting-spot-input"
+                        value={meetingLocation}
+                        onChangeText={(text) => {
+                          setMeetingLocation(text);
+                          setAddressQuery(text);
+                          if (meetingLocationError && text.trim()) {
+                            setMeetingLocationError(null);
+                          }
+                          if (!text.trim()) {
+                            setAddressSuggestions([]);
+                            setAddressSearched(false);
+                          }
+                        }}
+                        placeholder={`Search Korean address near ${mapAreaLabel}`}
+                        placeholderTextColor="#94A3B8"
+                        accessibilityLabel="Meeting address"
+                        returnKeyType="search"
+                        onSubmitEditing={() => void runAddressSearch(meetingLocation)}
+                        style={[
+                          styles.textInput,
+                          styles.addressSearchInput,
+                          meetingLocationError ? styles.textInputError : null,
+                        ]}
+                      />
+                      <Pressable
+                        testID="booking-address-search-button"
+                        accessibilityRole="button"
+                        accessibilityLabel="Search Korean address"
+                        onPress={() => void runAddressSearch(addressQuery || meetingLocation)}
+                        style={({ pressed }) => [
+                          styles.searchAddressBtn,
+                          pressed && styles.pressed,
+                        ]}
+                      >
+                        {searchingAddress ? (
+                          <ActivityIndicator size="small" color={colors.white} />
+                        ) : (
+                          <Search size={16} color={colors.white} strokeWidth={2.2} />
+                        )}
+                      </Pressable>
                     </View>
-                    <TextInput
-                      ref={meetingLocationInputRef}
-                      testID="booking-meeting-spot-input"
-                      value={meetingLocation}
-                      onChangeText={(text) => {
-                        setMeetingLocation(text);
-                        if (meetingLocationError && text.trim()) {
-                          setMeetingLocationError(null);
-                        }
-                      }}
-                      placeholder={`e.g. Seomyeon Station or ${helper.area}`}
-                      placeholderTextColor="#94A3B8"
-                      accessibilityLabel="Meeting spot"
-                      returnKeyType="done"
-                      onSubmitEditing={Keyboard.dismiss}
-                      style={[
-                        styles.textInput,
-                        meetingLocationError ? styles.textInputError : null,
-                      ]}
-                    />
+
+                    {addressSuggestions.length > 0 ? (
+                      <View style={styles.addressResultsList} testID="booking-address-results">
+                        {addressSuggestions.map((item) => {
+                          const selected =
+                            location.toLowerCase() === item.fullAddress.trim().toLowerCase();
+                          return (
+                            <Pressable
+                              key={item.id}
+                              accessibilityRole="button"
+                              onPress={() => handleSelectAddressSuggestion(item)}
+                              style={({ pressed }) => [
+                                styles.addressResultItem,
+                                selected && styles.addressResultItemSelected,
+                                pressed && styles.pressed,
+                              ]}
+                            >
+                              <MapPin
+                                size={14}
+                                color={selected ? colors.white : colors.blue}
+                                strokeWidth={2}
+                              />
+                              <View style={styles.addressResultCopy}>
+                                <Text
+                                  style={[
+                                    styles.addressResultPrimary,
+                                    selected && styles.addressResultTextSelected,
+                                  ]}
+                                  numberOfLines={2}
+                                >
+                                  {item.fullAddress}
+                                </Text>
+                                <Text
+                                  style={[
+                                    styles.addressResultMeta,
+                                    selected && styles.addressResultMetaSelected,
+                                  ]}
+                                  numberOfLines={1}
+                                >
+                                  {item.publicAreaLabel}
+                                  {item.source === 'preset' ? ' · District fallback' : ' · OpenStreetMap'}
+                                </Text>
+                              </View>
+                              {selected ? <Check size={15} color={colors.white} /> : null}
+                            </Pressable>
+                          );
+                        })}
+                      </View>
+                    ) : addressSearched && !searchingAddress ? (
+                      <Text style={styles.addressEmptyHint}>
+                        No geocoder match found. Your typed meeting spot will be sent to{' '}
+                        {helperFirstName} directly.
+                      </Text>
+                    ) : null}
+
                     {meetingLocationError ? (
                       <Text style={styles.inputErrorText} accessibilityRole="alert">
                         {meetingLocationError}
@@ -780,6 +1051,34 @@ export default function BookingFlow({
                   </View>
                 </View>
               ) : null}
+
+              <View style={styles.card}>
+                <Text style={styles.cardHeading}>Price summary</Text>
+                <View style={styles.detailRow}>
+                  <Text style={styles.detailLabel}>Hourly rate</Text>
+                  <View style={styles.priceStackRight}>
+                    <Text style={styles.detailValue}>{formatKrw(hourlyRateKrw)} / hr</Text>
+                    {approxHourlyRate ? (
+                      <Text style={styles.detailApprox}>{approxHourlyRate} / hr</Text>
+                    ) : null}
+                  </View>
+                </View>
+                <View style={styles.detailRow}>
+                  <Text style={styles.detailLabel}>Selected duration</Text>
+                  <Text style={styles.detailValue}>
+                    {formatDuration(selectedDurationMinutes)}
+                  </Text>
+                </View>
+                <View style={[styles.detailRow, styles.detailRowLast]}>
+                  <Text style={styles.detailLabel}>Estimated total</Text>
+                  <View style={styles.priceStackRight}>
+                    <Text style={styles.detailValueStrong}>{formatKrw(totalPriceKrw)}</Text>
+                    {approxTotalPrice ? (
+                      <Text style={styles.detailApprox}>{approxTotalPrice}</Text>
+                    ) : null}
+                  </View>
+                </View>
+              </View>
 
               <View style={styles.proposalCard} testID="booking-proposal-preview">
                 <View style={styles.proposalHeader}>
@@ -796,29 +1095,34 @@ export default function BookingFlow({
                   <View style={styles.bankIconWrap}>
                     <Landmark size={18} color={colors.blue} strokeWidth={1.8} />
                   </View>
-                  <Text style={styles.cardHeadingInline}>Bank transfer</Text>
+                  <Text style={styles.cardHeadingInline}>Bank transfer (K-Assist)</Text>
                 </View>
                 <Text style={styles.transferAccount} selectable>
-                  {BANK_TRANSFER_DETAILS.bankName} · {BANK_TRANSFER_DETAILS.accountNumber}
+                  {bankSettings.bankName} · {bankSettings.accountNumber}
                 </Text>
-                <Text style={styles.transferHolder}>{BANK_TRANSFER_DETAILS.accountHolder}</Text>
+                <Text style={styles.transferHolder}>{bankSettings.accountHolder}</Text>
                 <Text style={styles.transferMemo}>
-                  After reserving, use your <Text style={styles.transferMemoCode}>KA-XXXXXX</Text>{' '}
-                  booking reference as the transfer memo.
+                  After requesting, transfer{' '}
+                  <Text style={styles.transferMemoCode}>{formatKrw(totalPriceKrw)}</Text> using
+                  your booking reference code as the memo.
                 </Text>
               </View>
             </ScrollView>
 
-            <LiquidGlassSurface isInteractive style={[styles.bottomBar, { bottom: bottomInset }]}>
+            <LiquidGlassSurface
+              glassEffectStyle="regular"
+              isInteractive
+              style={[styles.bottomBar, { bottom: bottomInset }]}
+            >
               <View style={styles.bottomLeft}>
                 <Text style={styles.bottomPrice} numberOfLines={1}>
-                  {formatKrw(offering.priceKrw)}
-                  {approxOfferingPrice ? (
-                    <Text style={styles.bottomPriceApprox}> {approxOfferingPrice}</Text>
+                  {formatKrw(totalPriceKrw)}
+                  {approxTotalPrice ? (
+                    <Text style={styles.bottomPriceApprox}> {approxTotalPrice}</Text>
                   ) : null}
                 </Text>
                 <Text style={styles.bottomSubtext} numberOfLines={1}>
-                  Bank transfer · Pending
+                  {formatDuration(selectedDurationMinutes)} · Bank transfer
                 </Text>
               </View>
               <Pressable
@@ -868,47 +1172,55 @@ export default function BookingFlow({
         </View>
       </View>
 
-      <ListingContext helper={helper} offering={offering} approxPrice={approxOfferingPrice} />
+      <ListingContext
+        helper={helper}
+        offering={offering}
+        hourlyRateKrw={hourlyRateKrw}
+        durationMinutes={selectedDurationMinutes}
+        totalPriceKrw={totalPriceKrw}
+        approxTotalPrice={approxTotalPrice}
+      />
 
       <ScrollView
         style={styles.scroll}
         contentContainerStyle={[
           styles.content,
-          { paddingBottom: bottomInset + 88 },
+          { paddingBottom: bottomInset + 116 },
         ]}
         showsVerticalScrollIndicator={false}
       >
-        {loadingSlots ? (
+        {loadingAvailability ? (
           <View style={styles.stateCard}>
             <ActivityIndicator size="small" color={colors.blue} />
             <Text style={styles.stateTitle}>Loading available times...</Text>
           </View>
-        ) : slotsError ? (
+        ) : availabilityError ? (
           <View style={styles.stateCard}>
             <AlertCircle size={22} color="#B91C1C" strokeWidth={1.8} />
             <Text style={styles.stateTitle}>Couldn’t load times</Text>
-            <Text style={styles.stateCopy}>{slotsError}</Text>
+            <Text style={styles.stateCopy}>{availabilityError}</Text>
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Try again"
-              onPress={() => void loadSlots()}
+              onPress={() => void loadAvailability()}
               style={({ pressed }) => [styles.retryButton, pressed && styles.pressed]}
             >
               <RefreshCw size={14} color={colors.blue} strokeWidth={2} />
               <Text style={styles.retryButtonText}>Try again</Text>
             </Pressable>
           </View>
-        ) : !activeDateGroup ? (
-          <View style={styles.stateCard}>
+        ) : !activeDay ? (
+          <View style={styles.compactEmptyCard} testID="booking-empty-availability">
+            <CalendarDays size={22} color={colors.blue} strokeWidth={1.8} />
             <Text style={styles.stateTitle}>No open times available</Text>
             <Text style={styles.stateCopy}>
-              {helperFirstName} doesn’t have any open slots right now. Check back soon or browse
-              another helper.
+              {helperFirstName} has no open windows in the next 3 weeks. Refresh or choose another
+              assistant.
             </Text>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Try again"
-              onPress={() => void loadSlots()}
+              accessibilityLabel="Refresh times"
+              onPress={() => void loadAvailability()}
               style={({ pressed }) => [styles.retryButton, pressed && styles.pressed]}
             >
               <RefreshCw size={14} color={colors.blue} strokeWidth={2} />
@@ -920,15 +1232,15 @@ export default function BookingFlow({
             <View style={styles.sectionBlock}>
               <View style={styles.sectionHeadingRow}>
                 <Text style={styles.sectionTitle}>Select a date</Text>
-                <Text style={styles.captionText}>KST (Busan)</Text>
+                <Text style={styles.captionText}>KST (Korea)</Text>
               </View>
               <Calendar
                 testID="booking-date-calendar"
                 style={styles.calendarCard}
                 theme={calendarTheme}
-                current={activeDateGroup.dateKey}
-                minDate={dateGroups[0]?.dateKey}
-                maxDate={dateGroups[dateGroups.length - 1]?.dateKey}
+                current={activeDay.dateKey}
+                minDate={availableDays[0]?.dateKey}
+                maxDate={availableDays[availableDays.length - 1]?.dateKey}
                 markedDates={markedDates}
                 disabledByDefault
                 disableAllTouchEventsForDisabledDays
@@ -949,49 +1261,120 @@ export default function BookingFlow({
 
             <View style={styles.sectionBlock}>
               <View style={styles.sectionHeadingRow}>
-                <Text style={styles.sectionTitle}>Available times</Text>
-                <Text style={styles.captionText}>
-                  {`${activeDateGroup.chip.label} · ${slotCount} ${slotCount === 1 ? 'slot' : 'slots'}`}
-                </Text>
-              </View>
-              {Platform.OS === 'ios' ? (
-                <TouchableRipple
-                  style={styles.timePicker}
-                  accessibilityRole="button"
-                  accessibilityHint="Opens the available time options"
+                <Text style={styles.sectionTitle}>Start time</Text>
+                <Pressable
                   testID="booking-time-picker"
-                  onPress={openTimePicker}
+                  accessibilityRole="button"
+                  accessibilityLabel="Open time wheel picker"
+                  onPress={openNativeTimePicker}
+                  style={({ pressed }) => [styles.timeWheelButton, pressed && styles.pressed]}
                 >
-                  <Text style={styles.timePickerLabel}>
-                    {selectedSlot
-                      ? `${formatKstTimeShort(selectedSlot.startsAt, selectedSlot.endsAt)} KST`
-                      : 'Select a time'}
+                  <Clock size={13} color={colors.blue} strokeWidth={2} />
+                  <Text style={styles.timeWheelButtonText}>
+                    {selectedStartOption ? `${selectedStartOption.label} KST` : 'Pick time'}
                   </Text>
-                </TouchableRipple>
+                </Pressable>
+              </View>
+
+              {activeDay.startOptions.length === 0 ? (
+                <View style={styles.compactEmptyCard}>
+                  <Text style={styles.stateCopy}>
+                    No open times on this date. Choose another highlighted day above.
+                  </Text>
+                </View>
               ) : (
-                <List.Section style={styles.timeList}>
-                  {activeDateGroup.slots.map((slot, index) => {
-                    const selected = selectedSlotId === slot.id;
-                    return (
-                      <List.Item
-                        key={slot.id}
-                        testID={`booking-slot-${index}`}
-                        title={`${formatKstTimeShort(slot.startsAt, slot.endsAt)} KST`}
-                        titleNumberOfLines={0}
-                        accessibilityRole="radio"
-                        accessibilityState={{ checked: selected }}
-                        right={selected ? () => (
-                          <CheckCircle2 size={20} color={colors.blue} />
-                        ) : undefined}
-                        onPress={() => handleSelectSlot(slot.id)}
-                      />
-                    );
-                  })}
-                </List.Section>
+                <>
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={styles.pillScrollRow}
+                  >
+                    {activeDay.startOptions.map((option, index) => {
+                      const active = selectedStartMinute === option.startMinute;
+                      return (
+                        <Pressable
+                          key={option.startsAt}
+                          testID={`booking-slot-${index}`}
+                          accessibilityRole="radio"
+                          accessibilityState={{ checked: active }}
+                          accessibilityLabel={`Start at ${option.label} KST`}
+                          onPress={() => handleSelectStartOption(option)}
+                          style={({ pressed }) => [
+                            styles.timeChip,
+                            active && styles.timeChipActive,
+                            pressed && styles.pressed,
+                          ]}
+                        >
+                          <Text
+                            style={[styles.timeChipText, active && styles.timeChipTextActive]}
+                          >
+                            {option.label}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </ScrollView>
+                  {timePickerHint ? (
+                    <Text style={styles.pickerHintText}>{timePickerHint}</Text>
+                  ) : null}
+                </>
               )}
             </View>
 
-            <View style={styles.sectionBlock}>
+            {selectedStartOption ? (
+              <View style={styles.sectionBlock}>
+                <View style={styles.sectionHeadingRow}>
+                  <Text style={styles.sectionTitle}>Duration</Text>
+                  <Text style={styles.captionText}>
+                    {formatKrw(hourlyRateKrw)}/hr · {formatKrw(totalPriceKrw)} total
+                  </Text>
+                </View>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={styles.pillScrollRow}
+                >
+                  {selectedStartOption.availableDurations.map((duration) => {
+                    const active = selectedDurationMinutes === duration;
+                    const durPrice = calculateBookingPriceKrw(hourlyRateKrw, duration);
+                    return (
+                      <Pressable
+                        key={duration}
+                        testID={`booking-duration-${duration}`}
+                        accessibilityRole="radio"
+                        accessibilityState={{ checked: active }}
+                        accessibilityLabel={`${formatDuration(duration)}, ${formatKrw(durPrice)}`}
+                        onPress={() => handleSelectDuration(duration)}
+                        style={({ pressed }) => [
+                          styles.durationChip,
+                          active && styles.durationChipActive,
+                          pressed && styles.pressed,
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.durationChipTitle,
+                            active && styles.durationChipTitleActive,
+                          ]}
+                        >
+                          {formatDuration(duration)}
+                        </Text>
+                        <Text
+                          style={[
+                            styles.durationChipPrice,
+                            active && styles.durationChipPriceActive,
+                          ]}
+                        >
+                          {formatKrw(durPrice)}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </ScrollView>
+              </View>
+            ) : null}
+
+            <View style={[styles.sectionBlock, styles.howToMeetBlock]}>
               <View style={styles.sectionHeadingRow}>
                 <Text style={styles.sectionTitle}>How to meet</Text>
               </View>
@@ -1002,6 +1385,7 @@ export default function BookingFlow({
                   return (
                     <Pressable
                       key={mode}
+                      testID={`booking-mode-${mode}`}
                       accessibilityRole="button"
                       accessibilityState={{ selected: active }}
                       accessibilityLabel={`Meet ${label}`}
@@ -1024,41 +1408,91 @@ export default function BookingFlow({
         )}
       </ScrollView>
 
-      <LiquidGlassSurface isInteractive style={[styles.bottomBar, { bottom: bottomInset }]}>
+      <LiquidGlassSurface
+        glassEffectStyle="regular"
+        isInteractive
+        style={[styles.bottomBar, { bottom: bottomInset }]}
+      >
         <View style={styles.bottomLeft}>
           <Text
-            style={selectedSlot ? styles.bottomPreview : styles.bottomPrompt}
+            style={selectedRange ? styles.bottomPreview : styles.bottomPrompt}
             numberOfLines={1}
           >
-            {selectedSlot && activeDateGroup
-              ? `${activeDateGroup.chip.label} · ${formatKstTimeShort(
-                  selectedSlot.startsAt,
-                  selectedSlot.endsAt,
-                )}`
-              : 'Pick a time slot'}
+            {selectedRange && activeDateChip
+              ? `${activeDateChip.label} · ${formatKstTimeShort(
+                  selectedRange.startsAt,
+                  selectedRange.endsAt,
+                )} (${formatDuration(selectedDurationMinutes)})`
+              : 'Pick a start time'}
           </Text>
           <Text style={styles.bottomPrice} numberOfLines={1}>
-            {formatKrw(offering.priceKrw)}
-            {approxOfferingPrice ? (
-              <Text style={styles.bottomPriceApprox}> {approxOfferingPrice}</Text>
+            {formatKrw(totalPriceKrw)}
+            {approxTotalPrice ? (
+              <Text style={styles.bottomPriceApprox}> {approxTotalPrice}</Text>
             ) : null}
           </Text>
         </View>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Continue"
-          accessibilityState={{ disabled: !selectedSlot }}
-          disabled={!selectedSlot}
+          accessibilityState={{ disabled: !selectedRange }}
+          disabled={!selectedRange}
           onPress={handleContinue}
           style={({ pressed }) => [
             styles.primaryButton,
-            !selectedSlot && styles.buttonDisabled,
-            pressed && selectedSlot && styles.pressed,
+            !selectedRange && styles.buttonDisabled,
+            pressed && !!selectedRange && styles.pressed,
           ]}
         >
           <Text style={styles.primaryButtonText}>Continue</Text>
         </Pressable>
       </LiquidGlassSurface>
+
+      {timePickerOpen && Platform.OS === 'android' ? (
+        <DateTimePicker
+          value={iosPickerDraft}
+          mode="time"
+          is24Hour
+          minuteInterval={30}
+          onChange={handleNativePickerChange}
+        />
+      ) : null}
+
+      {timePickerOpen && Platform.OS === 'ios' ? (
+        <Modal
+          visible
+          transparent
+          animationType="fade"
+          onRequestClose={() => setTimePickerOpen(false)}
+        >
+          <View style={styles.iosModalBackdrop}>
+            <View style={styles.iosModalSheet}>
+              <View style={styles.iosModalHeader}>
+                <Pressable
+                  onPress={() => setTimePickerOpen(false)}
+                  style={styles.iosHeaderBtn}
+                >
+                  <Text style={styles.iosCancelText}>Cancel</Text>
+                </Pressable>
+                <Text style={styles.iosModalTitle}>Start time (KST)</Text>
+                <Pressable onPress={handleConfirmIosPicker} style={styles.iosHeaderBtn}>
+                  <Text style={styles.iosDoneText}>Done</Text>
+                </Pressable>
+              </View>
+              <DateTimePicker
+                value={iosPickerDraft}
+                mode="time"
+                display="spinner"
+                is24Hour
+                minuteInterval={30}
+                themeVariant="light"
+                onChange={handleNativePickerChange}
+                style={styles.iosPicker}
+              />
+            </View>
+          </View>
+        </Modal>
+      ) : null}
     </View>
   );
 }
@@ -1118,12 +1552,12 @@ const styles = StyleSheet.create({
   },
   content: {
     paddingHorizontal: 20,
-    paddingTop: 16,
-    gap: 20,
+    paddingTop: 14,
+    gap: 18,
   },
   pinnedContext: {
     paddingHorizontal: 20,
-    paddingTop: 12,
+    paddingTop: 10,
     backgroundColor: colors.cream,
   },
   summaryCard: {
@@ -1215,6 +1649,15 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
   },
+  compactEmptyCard: {
+    backgroundColor: colors.white,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#E8ECF2',
+    padding: 18,
+    alignItems: 'center',
+    gap: 8,
+  },
   stateTitle: {
     color: colors.navy,
     fontFamily: 'Manrope_700Bold',
@@ -1229,7 +1672,7 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   retryButton: {
-    marginTop: 8,
+    marginTop: 6,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
@@ -1244,7 +1687,10 @@ const styles = StyleSheet.create({
     fontSize: 13,
   },
   sectionBlock: {
-    gap: 12,
+    gap: 10,
+  },
+  howToMeetBlock: {
+    paddingBottom: 12,
   },
   sectionHeadingRow: {
     flexDirection: 'row',
@@ -1271,30 +1717,86 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#E8ECF2',
   },
-  timePicker: {
+  timeWheelButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 999,
+    backgroundColor: colors.pale,
+    borderWidth: 1,
+    borderColor: '#D6E0F5',
+  },
+  timeWheelButtonText: {
+    color: colors.blue,
+    fontFamily: 'Manrope_700Bold',
+    fontSize: 12,
+  },
+  pillScrollRow: {
+    gap: 8,
+    paddingRight: 4,
+  },
+  timeChip: {
+    minWidth: 68,
+    minHeight: 40,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 12,
+    backgroundColor: colors.white,
+    borderWidth: 1,
+    borderColor: '#E8ECF2',
     alignItems: 'center',
     justifyContent: 'center',
-    minHeight: 48,
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    borderWidth: 1,
-    borderColor: colors.line,
-    borderRadius: 16,
-    backgroundColor: colors.white,
   },
-  timePickerLabel: {
+  timeChipActive: {
+    backgroundColor: colors.blue,
+    borderColor: colors.blue,
+  },
+  timeChipText: {
     color: colors.navy,
     fontFamily: 'Manrope_700Bold',
-    fontSize: 14,
-    textAlign: 'center',
+    fontSize: 13,
   },
-  timeList: {
-    marginVertical: 0,
-    borderRadius: 16,
+  timeChipTextActive: {
+    color: colors.white,
+  },
+  pickerHintText: {
+    color: colors.blue,
+    fontFamily: 'Manrope_600SemiBold',
+    fontSize: 12,
+  },
+  durationChip: {
+    minWidth: 88,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 14,
     backgroundColor: colors.white,
     borderWidth: 1,
-    borderColor: colors.line,
-    overflow: 'hidden',
+    borderColor: '#E8ECF2',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 2,
+  },
+  durationChipActive: {
+    backgroundColor: colors.blue,
+    borderColor: colors.blue,
+  },
+  durationChipTitle: {
+    color: colors.navy,
+    fontFamily: 'Manrope_700Bold',
+    fontSize: 13,
+  },
+  durationChipTitleActive: {
+    color: colors.white,
+  },
+  durationChipPrice: {
+    color: colors.muted,
+    fontFamily: 'Manrope_600SemiBold',
+    fontSize: 11,
+  },
+  durationChipPriceActive: {
+    color: 'rgba(255,255,255,0.88)',
   },
   modeRow: {
     flexDirection: 'row',
@@ -1306,8 +1808,8 @@ const styles = StyleSheet.create({
     backgroundColor: colors.white,
     borderWidth: 1,
     borderColor: '#E8ECF2',
-    paddingHorizontal: 16,
-    paddingVertical: 10,
+    paddingHorizontal: 18,
+    paddingVertical: 11,
   },
   modePillActive: {
     backgroundColor: colors.blue,
@@ -1339,6 +1841,9 @@ const styles = StyleSheet.create({
     fontFamily: 'Manrope_700Bold',
     fontSize: 14,
   },
+  areaPreviewBlock: {
+    gap: 6,
+  },
   detailRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',
@@ -1367,7 +1872,6 @@ const styles = StyleSheet.create({
     lineHeight: 18,
   },
   detailValueStrong: {
-    flex: 1,
     textAlign: 'right',
     color: colors.navy,
     fontFamily: 'Manrope_800ExtraBold',
@@ -1385,7 +1889,7 @@ const styles = StyleSheet.create({
   },
   inputLabel: {
     color: colors.navy,
-    fontFamily: 'Manrope_600SemiBold',
+    fontFamily: 'Manrope_700Bold',
     fontSize: 13,
   },
   requiredBadge: {
@@ -1399,6 +1903,75 @@ const styles = StyleSheet.create({
     fontFamily: 'Manrope_700Bold',
     fontSize: 11,
   },
+  addressHelperText: {
+    color: colors.muted,
+    fontFamily: 'Manrope_400Regular',
+    fontSize: 12,
+    lineHeight: 17,
+  },
+  addressSearchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  addressSearchInput: {
+    flex: 1,
+  },
+  searchAddressBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: 12,
+    backgroundColor: colors.blue,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  addressResultsList: {
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: colors.line,
+    overflow: 'hidden',
+    backgroundColor: colors.cream,
+  },
+  addressResultItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.line,
+    backgroundColor: colors.white,
+  },
+  addressResultItemSelected: {
+    backgroundColor: colors.blue,
+  },
+  addressResultCopy: {
+    flex: 1,
+    gap: 2,
+  },
+  addressResultPrimary: {
+    color: colors.navy,
+    fontFamily: 'Manrope_600SemiBold',
+    fontSize: 12,
+    lineHeight: 17,
+  },
+  addressResultMeta: {
+    color: colors.muted,
+    fontFamily: 'Manrope_500Medium',
+    fontSize: 11,
+  },
+  addressResultTextSelected: {
+    color: colors.white,
+  },
+  addressResultMetaSelected: {
+    color: 'rgba(255,255,255,0.85)',
+  },
+  addressEmptyHint: {
+    color: colors.muted,
+    fontFamily: 'Manrope_500Medium',
+    fontSize: 12,
+    lineHeight: 17,
+  },
   textInput: {
     backgroundColor: colors.cream,
     borderWidth: 1,
@@ -1406,6 +1979,7 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     paddingHorizontal: 12,
     paddingVertical: 10,
+    minHeight: 44,
     color: colors.navy,
     fontFamily: 'Manrope_500Medium',
     fontSize: 14,
@@ -1422,38 +1996,6 @@ const styles = StyleSheet.create({
   },
   fieldCard: {
     gap: 16,
-  },
-  suggestionRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 6,
-  },
-  suggestionChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flexShrink: 1,
-    gap: 5,
-    minHeight: 36,
-    borderWidth: 1,
-    borderColor: colors.line,
-    borderRadius: 999,
-    backgroundColor: colors.pale,
-    paddingHorizontal: 9,
-    paddingVertical: 6,
-  },
-  suggestionChipSelected: {
-    backgroundColor: colors.blue,
-    borderColor: colors.blue,
-  },
-  suggestionText: {
-    flexShrink: 1,
-    color: colors.navy,
-    fontFamily: 'Manrope_700Bold',
-    fontSize: 11,
-    lineHeight: 15,
-  },
-  suggestionTextSelected: {
-    color: colors.white,
   },
   proposalCard: {
     backgroundColor: colors.white,
@@ -1738,7 +2280,12 @@ const styles = StyleSheet.create({
     right: 16,
     gap: 8,
   },
-  confirmedAction: { borderRadius: 24 },
+  confirmedAction: {
+    borderRadius: 24,
+  },
+  confirmedPrimaryFallback: {
+    backgroundColor: 'rgba(221, 233, 254, 0.88)',
+  },
   confirmedButton: {
     minHeight: 46,
     paddingVertical: 8,
@@ -1746,11 +2293,57 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  confirmedPrimaryText: { color: '#1B50B5' },
+  confirmedPrimaryText: {
+    color: '#1B50B5',
+  },
   secondaryButtonText: {
     color: colors.navy,
     fontFamily: 'Manrope_700Bold',
     fontSize: 14,
+  },
+  iosModalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(24, 49, 91, 0.35)',
+    justifyContent: 'flex-end',
+  },
+  iosModalSheet: {
+    backgroundColor: colors.white,
+    borderTopLeftRadius: 22,
+    borderTopRightRadius: 22,
+    paddingBottom: 24,
+  },
+  iosModalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.line,
+  },
+  iosHeaderBtn: {
+    minWidth: 56,
+    minHeight: 32,
+    justifyContent: 'center',
+  },
+  iosModalTitle: {
+    fontFamily: 'Manrope_700Bold',
+    fontSize: 14,
+    color: colors.navy,
+  },
+  iosCancelText: {
+    fontFamily: 'Manrope_600SemiBold',
+    fontSize: 14,
+    color: colors.muted,
+  },
+  iosDoneText: {
+    fontFamily: 'Manrope_800ExtraBold',
+    fontSize: 14,
+    color: colors.blue,
+    textAlign: 'right',
+  },
+  iosPicker: {
+    height: 180,
   },
   pressed: {
     opacity: 0.88,

@@ -82,7 +82,7 @@ function Shell() {
   const [bookingResumeToken, setBookingResumeToken] = useState(0);
   const auth = useAuthSession();
   const { bookingSession, session, pending } = auth;
-  const { cache, loadBookings, addBooking, cancel } = useBookings(bookingSession);
+  const { cache, loadBookings, addBooking, cancel, acceptProposal, declineProposal } = useBookings(bookingSession);
   const bookings = cache?.bookings ?? [];
   const bookingsLoading = session === undefined || pending !== null
     || (!!bookingSession && (!cache || cache.loading));
@@ -422,6 +422,8 @@ function Shell() {
             highlightBookingId={cache?.highlightBookingId}
             onRefresh={() => void loadBookings(true)}
             onCancelBooking={cancel}
+            onAcceptProposal={acceptProposal}
+            onDeclineProposal={declineProposal}
             onBrowseServices={() => handleSelectTab('services')}
           />
         ) : (

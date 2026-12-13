@@ -16,6 +16,7 @@ type OperatingAreaMapProps = {
   label: string;
   height?: number;
   showPrivacyCaption?: boolean;
+  privacyCaption?: string;
   testID?: string;
 };
 
@@ -31,6 +32,7 @@ export default function OperatingAreaMap({
   label,
   height = 188,
   showPrivacyCaption = true,
+  privacyCaption = 'Approximate zone only. Your exact home address is never shown or centered on the map.',
   testID = 'operating-area-map',
 }: OperatingAreaMapProps) {
   const [mapFailed, setMapFailed] = useState(false);
@@ -116,9 +118,7 @@ export default function OperatingAreaMap({
       {showPrivacyCaption ? (
         <View style={styles.captionRow}>
           <ShieldCheck size={14} color={colors.blue} strokeWidth={2} />
-          <Text style={styles.captionText}>
-            Approximate zone only. Your exact home address is never shown or centered on the map.
-          </Text>
+          <Text style={styles.captionText}>{privacyCaption}</Text>
         </View>
       ) : null}
     </View>
