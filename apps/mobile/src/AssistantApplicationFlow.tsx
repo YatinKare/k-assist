@@ -620,10 +620,10 @@ export default function AssistantApplicationFlow({
                   <Sparkles size={16} color={colors.blue} />
                 </View>
                 <View style={styles.flex1}>
-                  <Text style={styles.infoTitle}>Prototype & manual review</Text>
+                  <Text style={styles.infoTitle}>Verification & manual review</Text>
                   <Text style={styles.infoCopy}>
-                    K-Assist is currently in its Busan pilot. Our team manually reviews every
-                    Assistant application before you can publish a public profile.
+                    Starting in Busan, our team manually reviews every Assistant application before
+                    you can publish a public profile.
                   </Text>
                 </View>
               </View>
@@ -635,7 +635,7 @@ export default function AssistantApplicationFlow({
                 <View style={styles.flex1}>
                   <Text style={styles.infoTitle}>Manual Korean bank payouts</Text>
                   <Text style={styles.infoCopy}>
-                    Bookings settle via manual bank transfer during the pilot. K-Assist retains a
+                    Bookings settle via bank transfer verification. K-Assist retains a
                     15% platform fee and sends 85% to your Korean bank account after a confirmed
                     booking is completed.
                   </Text>
@@ -696,7 +696,7 @@ export default function AssistantApplicationFlow({
                 {draft.consent_accepted ? <Check size={14} color={colors.white} strokeWidth={2.6} /> : null}
               </View>
               <Text style={styles.consentText}>
-                I understand the prototype disclosure and manual payout terms, and I agree to the
+                I understand the application review and manual payout terms, and I agree to the
                 Privacy Policy and Terms of Service.
               </Text>
             </Pressable>

@@ -566,7 +566,7 @@ export async function searchKoreaAddresses(
 }
 
 const DEFAULT_TILE_URL_TEMPLATE =
-  'https://kassist-admin.yatinkare.com/tiles/voyager/{z}/{x}/{y}{r}.png';
+  'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png';
 
 export function getBasemapTileUrlTemplate(): string {
   const configured = process.env.EXPO_PUBLIC_MAP_TILE_URL_TEMPLATE?.trim();
@@ -663,6 +663,7 @@ export function buildOperatingAreaLeafletHtml(params: {
         var fallbackAdded = false;
         var fallbackErrors = 0;
         var tiles = L.tileLayer(${tileUrl}, {
+          subdomains: 'abcd',
           maxZoom: 18,
           attribution: '&copy; OpenStreetMap &copy; CARTO'
         });

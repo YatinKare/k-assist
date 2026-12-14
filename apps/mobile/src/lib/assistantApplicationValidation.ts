@@ -282,7 +282,7 @@ export function validateApplicationStep(
 ): string | null {
   if (step === 0) {
     if (!draft.consent_accepted) {
-      return 'Please accept the prototype disclosure, Privacy Policy, and Terms of Service to continue.';
+      return 'Please accept the review and payout terms, Privacy Policy, and Terms of Service to continue.';
     }
     return null;
   }
