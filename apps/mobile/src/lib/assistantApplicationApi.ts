@@ -3,9 +3,12 @@ import type { Json } from '../types/database.types';
 import {
   clampStep,
   createEmptyApplicationDraft,
+  extractPrivateAvatarPath,
+  isPrivateAvatarRef,
   isValidUploadedAvatarUrl,
   normalizeAssistantStatus,
   normalizeNationalityList,
+  PRIVATE_AVATAR_PREFIX,
   validateApplicationForSubmit,
   type ApplicationMeetingMode,
   type ApplicationStatus,
@@ -22,7 +25,7 @@ import { getSupabaseClient, type BookingSession } from './supabase';
 export * from './assistantApplicationValidation';
 
 const DRAFT_STORAGE_PREFIX = 'k-assist.assistant_application_draft.';
-const AVATAR_BUCKET = 'assistant-avatars';
+const PRIVATE_AVATAR_BUCKET = 'assistant-avatars-private';
 const MAX_AVATAR_BYTES = 5 * 1024 * 1024;
 const ALLOWED_AVATAR_MIME_TYPES = new Set([
   'image/jpeg',
@@ -325,9 +328,44 @@ export async function writeCachedAssistantDraft(
   }
 }
 
+export async function deletePrivateAssistantHeadshot(
+  avatarRef: string | null | undefined,
+  session: BookingSession,
+): Promise<void> {
+  if (session.isAnonymous) return;
+  const path = extractPrivateAvatarPath(avatarRef);
+  if (!path || !path.toLowerCase().startsWith(`${session.userId.toLowerCase()}/`)) {
+    return;
+  }
+  await getAssistantSessionAuthorization(session);
+  const client = getSupabaseClient();
+  await client.storage.from(PRIVATE_AVATAR_BUCKET).remove([path]);
+}
+
+export async function resolveAssistantAvatarUri(
+  avatarRef: string | null | undefined,
+  session: BookingSession,
+): Promise<string | null> {
+  const trimmed = avatarRef?.trim() ?? '';
+  if (!trimmed || trimmed.startsWith('preset:')) return null;
+  if (/^https?:\/\/.+/i.test(trimmed)) return trimmed;
+  const privatePath = extractPrivateAvatarPath(trimmed);
+  if (!privatePath || session.isAnonymous) return null;
+  await getAssistantSessionAuthorization(session);
+  const client = getSupabaseClient();
+  const { data, error } = await client.storage
+    .from(PRIVATE_AVATAR_BUCKET)
+    .createSignedUrl(privatePath, 3600);
+  if (error || !data?.signedUrl) {
+    return null;
+  }
+  return data.signedUrl;
+}
+
 export async function uploadAssistantHeadshot(
   file: { uri: string; mimeType?: string | null; fileSize?: number | null },
   session: BookingSession,
+  options?: { previousAvatarRef?: string | null; keepPrevious?: boolean },
 ): Promise<string> {
   if (session.isAnonymous) {
     throw new Error('Sign in with a verified account to upload your headshot.');
@@ -374,7 +412,7 @@ export async function uploadAssistantHeadshot(
   const client = getSupabaseClient();
 
   const { error: uploadError } = await client.storage
-    .from(AVATAR_BUCKET)
+    .from(PRIVATE_AVATAR_BUCKET)
     .upload(storagePath, new Uint8Array(arrayBuffer), {
       contentType: normalizedType,
       cacheControl: '3600',
@@ -385,11 +423,13 @@ export async function uploadAssistantHeadshot(
     throw new Error(`Headshot upload failed: ${uploadError.message}`);
   }
 
-  const { data: urlData } = client.storage.from(AVATAR_BUCKET).getPublicUrl(storagePath);
-  if (!urlData?.publicUrl || !isValidUploadedAvatarUrl(urlData.publicUrl)) {
-    throw new Error('Headshot uploaded but public URL could not be resolved.');
+  const privateRef = `${PRIVATE_AVATAR_PREFIX}${storagePath}`;
+  if (!options?.keepPrevious && options?.previousAvatarRef && options.previousAvatarRef !== privateRef) {
+    void deletePrivateAssistantHeadshot(options.previousAvatarRef, session).catch(() => {
+      // Best-effort cleanup of replaced private draft file
+    });
   }
-  return urlData.publicUrl;
+  return privateRef;
 }
 
 export async function clearCachedAssistantDraft(userId: string): Promise<void> {
@@ -763,6 +803,18 @@ export async function completeAssistantProfileSetup(
 
   if (error) {
     throw new Error(`Unable to complete profile setup: ${error.message}`);
+  }
+
+  // Promote approved private headshot to public storage only after profile is active & published
+  if (isPrivateAvatarRef(payload.avatar_url)) {
+    const { error: publishError } = await client.functions.invoke('publish-assistant-avatar', {
+      headers: { Authorization: authorization },
+    });
+    if (publishError) {
+      throw new Error(
+        `Profile published, but headshot activation failed: ${publishError.message}`,
+      );
+    }
   }
 
   const parsed = (data && typeof data === 'object' ? data : {}) as Record<string, unknown>;

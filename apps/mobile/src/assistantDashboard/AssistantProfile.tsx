@@ -1,9 +1,19 @@
 import { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Image, Keyboard, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import * as ImagePicker from 'expo-image-picker';
 import OperatingAreaMap from '../components/OperatingAreaMap';
 import { CountryMultiSelector, LanguageMultiSelector } from '../components/PreferenceSelectors';
 import { colors } from '../data';
-import { countBioWords, normalizeNationalityList, type AssistantAccountState } from '../lib/assistantApplicationApi';
+import {
+  countBioWords,
+  deletePrivateAssistantHeadshot,
+  isPrivateAvatarRef,
+  isValidUploadedAvatarUrl,
+  normalizeNationalityList,
+  uploadAssistantHeadshot,
+  type AssistantAccountState,
+} from '../lib/assistantApplicationApi';
+import { useResolvedAvatarUri } from '../lib/useResolvedAvatarUri';
 import { CHANGE_REQUEST_LABELS, maskBankAccount, type AssistantChangeType } from '../lib/assistantDashboard';
 import { fetchAssistantListings, fetchPendingAssistantChanges, submitAssistantChange } from '../lib/assistantDashboardApi';
 import { formatKstFullDate, formatKrw } from '../lib/format';
@@ -139,6 +149,9 @@ function ChangeForm({ type, account, session, services, close, submitted }: {
   const { profile, privateDetails } = account;
   const [tagline, setTagline] = useState(profile.tagline);
   const [bio, setBio] = useState(profile.bio);
+  const [proposedAvatarRef, setProposedAvatarRef] = useState<string>(profile.avatarUrl);
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const resolvedProposedAvatar = useResolvedAvatarUri(proposedAvatarRef, session);
   const [selectedNationalities, setSelectedNationalities] = useState<string[]>(() =>
     normalizeNationalityList(profile.nationalities, profile.country),
   );
@@ -176,6 +189,50 @@ function ChangeForm({ type, account, session, services, close, submitted }: {
     }
   };
 
+  const handlePickReplacementPhoto = async () => {
+    if (uploadingPhoto || busy) return;
+    setError('');
+    Keyboard.dismiss();
+    try {
+      if (Platform.OS !== 'web') {
+        const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+        if (!perm.granted) {
+          setError('Photo library access is required to upload a new headshot.');
+          return;
+        }
+      }
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        allowsEditing: true,
+        aspect: [1, 1],
+        quality: 0.82,
+      });
+      if (result.canceled || !result.assets?.length) return;
+      const asset = result.assets[0];
+      setUploadingPhoto(true);
+      const uploadedRef = await uploadAssistantHeadshot(
+        { uri: asset.uri, mimeType: asset.mimeType, fileSize: asset.fileSize },
+        session,
+        {
+          previousAvatarRef: isPrivateAvatarRef(proposedAvatarRef) ? proposedAvatarRef : null,
+          keepPrevious: false,
+        },
+      );
+      setProposedAvatarRef(uploadedRef);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setUploadingPhoto(false);
+    }
+  };
+
+  const handleClose = () => {
+    if (isPrivateAvatarRef(proposedAvatarRef) && proposedAvatarRef !== profile.avatarUrl) {
+      void deletePrivateAssistantHeadshot(proposedAvatarRef, session).catch(() => {});
+    }
+    close();
+  };
+
   const collectChanges = (): Pick<ChangeInput, 'previous' | 'proposed'> => {
     if (type === 'profile') {
       const words = countBioWords(bio);
@@ -183,18 +240,22 @@ function ChangeForm({ type, account, session, services, close, submitted }: {
       if (!selectedNationalities.length) throw new Error('Select at least one nationality.');
       if (!selectedLanguages.length) throw new Error('Select at least one native or fluent language.');
       const prevNationalities = normalizeNationalityList(profile.nationalities, profile.country);
+      const photoChanged =
+        isValidUploadedAvatarUrl(proposedAvatarRef) && proposedAvatarRef !== profile.avatarUrl;
       return {
         previous: {
           tagline: profile.tagline,
           bio: profile.bio,
           nationalities: prevNationalities,
           languages: profile.languages,
+          ...(photoChanged ? { avatar_url: profile.avatarUrl || null } : {}),
         },
         proposed: {
           tagline: tagline.trim(),
           bio: bio.trim(),
           nationalities: selectedNationalities,
           languages: selectedLanguages,
+          ...(photoChanged ? { avatar_url: proposedAvatarRef } : {}),
         },
       };
     }
@@ -286,9 +347,26 @@ function ChangeForm({ type, account, session, services, close, submitted }: {
   const availableServices = services.filter(service => !serviceRows.some(row => row.service_id === service.id));
 
   return (
-    <DashboardModal title={`Change ${CHANGE_REQUEST_LABELS[type].toLowerCase()}`} onClose={close} busy={busy}>
+    <DashboardModal title={`Change ${CHANGE_REQUEST_LABELS[type].toLowerCase()}`} onClose={handleClose} busy={busy || uploadingPhoto}>
       {type === 'profile' && (
         <>
+          <View style={styles.field}>
+            <Text style={styles.detail}>Profile headshot (stays private until admin approves)</Text>
+            <View style={styles.row}>
+              {resolvedProposedAvatar ? (
+                <Image
+                  source={{ uri: resolvedProposedAvatar }}
+                  style={{ width: 56, height: 56, borderRadius: 28, backgroundColor: '#EAF0FF' }}
+                  accessibilityLabel="Profile headshot preview"
+                />
+              ) : null}
+              <Action
+                label={uploadingPhoto ? 'Uploading…' : 'Upload new photo'}
+                onPress={() => void handlePickReplacementPhoto()}
+                disabled={busy || uploadingPhoto}
+              />
+            </View>
+          </View>
           <Field label="Tagline" value={tagline} onChangeText={setTagline} editable={!busy} />
           <Field label="Bio" value={bio} multiline onChangeText={setBio} editable={!busy} />
           <View style={styles.field}>

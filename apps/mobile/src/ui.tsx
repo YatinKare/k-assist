@@ -1,5 +1,18 @@
 import { Image, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
-import { FileText, GraduationCap, House, Landmark, MapPin, ShoppingBag, Smartphone } from 'lucide-react-native';
+import {
+  BookOpen,
+  FileCheck,
+  FileText,
+  GraduationCap,
+  HeartPulse,
+  House,
+  Landmark,
+  MapPin,
+  Plane,
+  ShoppingBag,
+  Smartphone,
+  Users,
+} from 'lucide-react-native';
 import { Badge, TouchableRipple } from 'react-native-paper';
 import { colors } from './data';
 import { useCurrency } from './lib/currency';
@@ -8,8 +21,22 @@ import { LiquidGlassSurface } from './lib/liquidGlass';
 import { useOnboarding } from './lib/onboarding';
 import type { HelperProfile } from './types';
 
+const SERVICE_ICONS = {
+  Landmark,
+  Smartphone,
+  FileText,
+  House,
+  GraduationCap,
+  ShoppingBag,
+  HeartPulse,
+  FileCheck,
+  Plane,
+  BookOpen,
+  Users,
+} as const;
+
 export function ServiceIcon({ name, size = 22, color = colors.blue }: {name: string; size?: number; color?: string}) {
-  const Icon = ({ Landmark, Smartphone, FileText, House, GraduationCap, ShoppingBag } as const)[name as 'Landmark'] ?? House;
+  const Icon = SERVICE_ICONS[name as keyof typeof SERVICE_ICONS] ?? House;
   return <Icon size={size} color={color} strokeWidth={1.7} />;
 }
 
@@ -32,7 +59,7 @@ export function HelperCard({
   const approxRate = formatApproxHomeCurrency(helper.hourlyRateKrw, currency);
   const isRow = variant === 'row';
   const isFeature = variant === 'feature';
-  const photoWidth = isRow ? 84 : isFeature ? width - 40 : 238;
+  const photoWidth = isRow ? 84 : isFeature ? Math.min(width, 480) - 40 : 238;
   const photoHeight = isRow ? 96 : isFeature ? 214 : 200;
   return (
     <TouchableRipple

@@ -9,6 +9,11 @@ export const services = [
   { id: 'housing', name: 'Housing appointments', icon: 'House', description: 'Apartment viewings, lease terms, deposits & utility setup.' },
   { id: 'university', name: 'University admin', icon: 'GraduationCap', description: 'Enrollment, tuition, dorm check-in & campus paperwork.' },
   { id: 'shopping', name: 'Shopping & reservations', icon: 'ShoppingBag', description: 'Restaurant bookings, local shopping, errands & reservations.' },
+  { id: 'healthcare', name: 'Healthcare & Medical', icon: 'HeartPulse', description: 'Hospital & clinic visits, pharmacy errands, and practical communication support.' },
+  { id: 'immigration', name: 'Immigration visa support', icon: 'FileCheck', description: 'Accompaniment for immigration office visits, visa paperwork prep, and ARC errands.' },
+  { id: 'airport', name: 'Airport assistant', icon: 'Plane', description: 'Airport pickup guidance, SIM & transit setup, luggage help, and arrival orientation.' },
+  { id: 'education', name: 'Education & Language', icon: 'BookOpen', description: 'Language school visits, study paperwork, tutoring setup, and local orientation.' },
+  { id: 'family', name: 'Family & Childcare', icon: 'Users', description: 'Family errands, school & daycare visits, and practical communication for parents.' },
 ] as const;
 
 const serviceExplanations: Record<string, string> = Object.fromEntries(
@@ -16,6 +21,9 @@ const serviceExplanations: Record<string, string> = Object.fromEntries(
 );
 
 export function getServiceExplanation(service: { slug?: string; id?: string; description: string }): string {
+  if (service.description?.trim()) {
+    return service.description.trim();
+  }
   const key = service.slug ?? service.id;
   if (key && key in serviceExplanations) {
     return serviceExplanations[key];

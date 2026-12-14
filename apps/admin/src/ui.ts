@@ -1037,11 +1037,16 @@ export function renderDashboardHtml(username: string): string {
           const natLabel = Array.isArray(app.nationalities) && app.nationalities.length
             ? app.nationalities.join(', ')
             : (app.nationality || '—');
-          const hasPhoto = typeof app.avatar_url === 'string' && /^https?:\/\//i.test(app.avatar_url);
+          const hasPhoto = typeof app.avatar_url === 'string' && (/^https?:\/\//i.test(app.avatar_url) || app.avatar_url.indexOf('private-avatar:') === 0);
+          const photoSrc = !hasPhoto
+            ? ''
+            : app.avatar_url.indexOf('private-avatar:') === 0
+              ? '/api/avatar-preview?ref=' + encodeURIComponent(app.avatar_url)
+              : app.avatar_url;
           html += '<article class="panel-card" data-app-id="' + esc(app.id) + '">';
           html += '<div class="card-header"><div class="applicant-head">';
           if (hasPhoto) {
-            html += '<img class="applicant-avatar" src="' + esc(app.avatar_url) + '" alt="Applicant headshot" />';
+            html += '<img class="applicant-avatar" src="' + esc(photoSrc) + '" alt="Applicant headshot" />';
           }
           html += '<div style="min-width:0;">';
           html += '<h3 class="card-title">' + esc(app.full_name || app.profile_display_name || 'Unnamed Applicant') + ' ' + badge(app.status) + '</h3>';
@@ -1142,8 +1147,23 @@ export function renderDashboardHtml(username: string): string {
           keys.forEach(function (key) {
             html += '<tr>';
             html += '<td data-label="Field"><strong>' + esc(FIELD_LABELS[key] || key) + '</strong></td>';
-            html += '<td data-label="Current (Old)" class="diff-old" style="white-space:pre-line;">' + esc(formatDiffValue(key, prev[key])) + '</td>';
-            html += '<td data-label="Proposed (New)" class="diff-new" style="white-space:pre-line;">' + esc(formatDiffValue(key, prop[key])) + '</td>';
+            if (key === 'avatar_url') {
+              const renderAvatarCell = function (val) {
+                if (typeof val !== 'string' || !val.trim()) return '—';
+                const trimmed = val.trim();
+                const src = trimmed.indexOf('private-avatar:') === 0
+                  ? '/api/avatar-preview?ref=' + encodeURIComponent(trimmed)
+                  : (/^https?:\/\//i.test(trimmed) ? trimmed : '');
+                if (!src) return esc(trimmed);
+                const label = trimmed.indexOf('private-avatar:') === 0 ? 'Private upload (pending approval)' : 'Published active photo';
+                return '<div style="display:flex;align-items:center;gap:10px;"><img class="applicant-avatar" src="' + esc(src) + '" alt="Headshot" /><span>' + esc(label) + '</span></div>';
+              };
+              html += '<td data-label="Current (Old)" class="diff-old">' + renderAvatarCell(prev[key]) + '</td>';
+              html += '<td data-label="Proposed (New)" class="diff-new">' + renderAvatarCell(prop[key]) + '</td>';
+            } else {
+              html += '<td data-label="Current (Old)" class="diff-old" style="white-space:pre-line;">' + esc(formatDiffValue(key, prev[key])) + '</td>';
+              html += '<td data-label="Proposed (New)" class="diff-new" style="white-space:pre-line;">' + esc(formatDiffValue(key, prop[key])) + '</td>';
+            }
             html += '</tr>';
           });
           html += '</tbody></table></div>';

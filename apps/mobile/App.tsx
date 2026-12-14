@@ -112,29 +112,50 @@ function Shell() {
     Manrope_800ExtraBold,
   });
 
-  const loadCatalog = useCallback(async () => {
+  const lastCatalogFetchRef = useRef(0);
+
+  const loadCatalog = useCallback(async (options?: { silent?: boolean }) => {
     if (!isSupabaseConfigured) {
       setCatalogError(MISSING_SUPABASE_MESSAGE);
       setCatalogLoading(false);
       return;
     }
-    setCatalogLoading(true);
-    setCatalogError(null);
+    const silent = Boolean(options?.silent);
+    if (!silent) {
+      setCatalogLoading(true);
+      setCatalogError(null);
+    }
     try {
       const result = await fetchCatalog();
       setServices(result.services);
       setHelpers(result.helpers);
+      lastCatalogFetchRef.current = Date.now();
     } catch (error) {
-      const message =
-        error instanceof Error ? error.message : 'Unable to load services right now.';
-      setCatalogError(message);
+      if (!silent) {
+        const message =
+          error instanceof Error ? error.message : 'Unable to load services right now.';
+        setCatalogError(message);
+      }
     } finally {
-      setCatalogLoading(false);
+      if (!silent) {
+        setCatalogLoading(false);
+      }
     }
   }, []);
 
   useEffect(() => {
     void loadCatalog();
+  }, [loadCatalog]);
+
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof document === 'undefined') return;
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible' && Date.now() - lastCatalogFetchRef.current > 20_000) {
+        void loadCatalog({ silent: true });
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
   }, [loadCatalog]);
 
   const closeProfile = useCallback(() => {
@@ -748,7 +769,7 @@ function Shell() {
 }
 
 export default function App() {
-  return (
+  const shell = (
     <SafeAreaProvider>
       <PaperProvider theme={theme}>
         <OnboardingProvider>
@@ -759,9 +780,37 @@ export default function App() {
       </PaperProvider>
     </SafeAreaProvider>
   );
+
+  if (Platform.OS === 'web') {
+    return (
+      <View style={styles.webBackdrop}>
+        <View style={styles.webShell}>{shell}</View>
+      </View>
+    );
+  }
+
+  return shell;
 }
 
 const styles = StyleSheet.create({
+  webBackdrop: {
+    flex: 1,
+    width: '100%',
+    alignItems: 'center',
+    backgroundColor: '#ECEAE2',
+  },
+  webShell: {
+    flex: 1,
+    width: '100%',
+    maxWidth: 480,
+    backgroundColor: colors.cream,
+    overflow: 'hidden',
+    ...(Platform.OS === 'web'
+      ? {
+          boxShadow: '0 0 0 1px rgba(24, 49, 91, 0.08), 0 18px 48px rgba(24, 49, 91, 0.12)',
+        }
+      : {}),
+  },
   profileViewport: { flex: 1, backgroundColor: colors.cream },
   modalLayer: { ...StyleSheet.absoluteFillObject, zIndex: 20 },
   authModalOverlay: { ...StyleSheet.absoluteFillObject, backgroundColor: colors.cream, zIndex: 40 },

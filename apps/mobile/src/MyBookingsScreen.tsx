@@ -3,6 +3,8 @@ import {
   ActivityIndicator,
   Alert,
   Image,
+  Modal,
+  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -112,6 +114,8 @@ export default function MyBookingsScreen({
   const [bankSettingsState, setBankSettingsState] = useState<'loading' | BankSettingsLoadResult>('loading');
   const [expandedOverrides, setExpandedOverrides] = useState<Record<string, boolean>>({});
   const [cancellingId, setCancellingId] = useState<string | null>(null);
+  const [cancelConfirmBooking, setCancelConfirmBooking] = useState<BookingRecord | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [proposalActionId, setProposalActionId] = useState<string | null>(null);
 
   const loadBankSettings = useCallback(async () => {
@@ -148,8 +152,29 @@ export default function MyBookingsScreen({
     }));
   };
 
+  const runCancelBooking = (booking: BookingRecord) => {
+    setActionError(null);
+    setCancellingId(booking.id);
+    void onCancelBooking(booking)
+      .catch((err) => {
+        const message = err instanceof Error ? err.message : 'Please try again.';
+        if (Platform.OS === 'web') {
+          setActionError(`Couldn’t cancel booking: ${message}`);
+        } else {
+          Alert.alert('Couldn’t cancel booking', message);
+        }
+      })
+      .finally(() => {
+        setCancellingId((current) => (current === booking.id ? null : current));
+      });
+  };
+
   const handleRequestCancel = (booking: BookingRecord) => {
     if (cancellingId === booking.id) {
+      return;
+    }
+    if (Platform.OS === 'web') {
+      setCancelConfirmBooking(booking);
       return;
     }
     const paidWarning =
@@ -164,19 +189,7 @@ export default function MyBookingsScreen({
         {
           text: 'Cancel booking',
           style: 'destructive',
-          onPress: () => {
-            setCancellingId(booking.id);
-            void onCancelBooking(booking)
-              .catch((err) => {
-                Alert.alert(
-                  'Couldn’t cancel booking',
-                  err instanceof Error ? err.message : 'Please try again.',
-                );
-              })
-              .finally(() => {
-                setCancellingId((current) => (current === booking.id ? null : current));
-              });
-          },
+          onPress: () => runCancelBooking(booking),
         },
       ],
     );
@@ -184,13 +197,16 @@ export default function MyBookingsScreen({
 
   const handleAcceptProposal = (booking: BookingRecord) => {
     if (!onAcceptProposal || proposalActionId === booking.id) return;
+    setActionError(null);
     setProposalActionId(booking.id);
     void onAcceptProposal(booking)
       .catch((err) => {
-        Alert.alert(
-          'Couldn’t accept proposed time',
-          err instanceof Error ? err.message : 'Please try again.',
-        );
+        const message = err instanceof Error ? err.message : 'Please try again.';
+        if (Platform.OS === 'web') {
+          setActionError(`Couldn’t accept proposed time: ${message}`);
+        } else {
+          Alert.alert('Couldn’t accept proposed time', message);
+        }
       })
       .finally(() => {
         setProposalActionId((current) => (current === booking.id ? null : current));
@@ -199,13 +215,16 @@ export default function MyBookingsScreen({
 
   const handleDeclineProposal = (booking: BookingRecord) => {
     if (!onDeclineProposal || proposalActionId === booking.id) return;
+    setActionError(null);
     setProposalActionId(booking.id);
     void onDeclineProposal(booking)
       .catch((err) => {
-        Alert.alert(
-          'Couldn’t decline proposal',
-          err instanceof Error ? err.message : 'Please try again.',
-        );
+        const message = err instanceof Error ? err.message : 'Please try again.';
+        if (Platform.OS === 'web') {
+          setActionError(`Couldn’t decline proposal: ${message}`);
+        } else {
+          Alert.alert('Couldn’t decline proposal', message);
+        }
       })
       .finally(() => {
         setProposalActionId((current) => (current === booking.id ? null : current));
@@ -581,6 +600,50 @@ export default function MyBookingsScreen({
             );
           })}
         </View>
+      ) : null}
+      {actionError ? (
+        <View style={{ marginTop: 12, padding: 12, borderRadius: 12, backgroundColor: '#FEF2F2', borderWidth: 1, borderColor: '#FECACA' }}>
+          <Text style={{ color: '#991B1B', fontFamily: 'Manrope_600SemiBold', fontSize: 13 }}>{actionError}</Text>
+        </View>
+      ) : null}
+      {cancelConfirmBooking ? (
+        <Modal
+          visible
+          transparent
+          animationType="fade"
+          onRequestClose={() => setCancelConfirmBooking(null)}
+        >
+          <View style={{ flex: 1, backgroundColor: 'rgba(24,49,91,0.45)', justifyContent: 'center', alignItems: 'center', padding: 20 }}>
+            <View style={{ width: '100%', maxWidth: 380, backgroundColor: colors.white, borderRadius: 18, padding: 20, gap: 12 }}>
+              <Text style={{ fontFamily: 'Manrope_800ExtraBold', fontSize: 18, color: colors.navy }}>Cancel booking?</Text>
+              <Text style={{ fontFamily: 'Manrope_500Medium', fontSize: 14, lineHeight: 20, color: colors.muted }}>
+                {`This will cancel your reservation with ${cancelConfirmBooking.helper.name} and release the time.${cancelConfirmBooking.paymentStatus === 'confirmed' ? ' Your payment is already verified; cancelling will flag this booking for manual refund review.' : ''}`}
+              </Text>
+              <View style={{ flexDirection: 'row', gap: 10, justifyContent: 'flex-end', marginTop: 4 }}>
+                <Pressable
+                  testID="cancel-booking-keep-btn"
+                  accessibilityRole="button"
+                  onPress={() => setCancelConfirmBooking(null)}
+                  style={{ paddingHorizontal: 14, paddingVertical: 10, borderRadius: 10, borderWidth: 1, borderColor: colors.line }}
+                >
+                  <Text style={{ fontFamily: 'Manrope_700Bold', fontSize: 13, color: colors.navy }}>Keep booking</Text>
+                </Pressable>
+                <Pressable
+                  testID="cancel-booking-confirm-btn"
+                  accessibilityRole="button"
+                  onPress={() => {
+                    const target = cancelConfirmBooking;
+                    setCancelConfirmBooking(null);
+                    runCancelBooking(target);
+                  }}
+                  style={{ paddingHorizontal: 14, paddingVertical: 10, borderRadius: 10, backgroundColor: '#DC2626' }}
+                >
+                  <Text style={{ fontFamily: 'Manrope_700Bold', fontSize: 13, color: colors.white }}>Cancel booking</Text>
+                </Pressable>
+              </View>
+            </View>
+          </View>
+        </Modal>
       ) : null}
     </ScrollView>
   );

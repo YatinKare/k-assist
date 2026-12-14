@@ -12,10 +12,9 @@
   //   SUPABASE_SERVICE_ROLE_KEY
   //   CARTO_BASEMAP_API_KEY (for server-side basemap tile proxy)
   //
-  // To bind a custom domain when ready:
-  // "routes": [
-  //   { "pattern": "kassist-admin.yatinkare.com", "custom_domain": true }
-  // ],
+  "routes": [
+    { "pattern": "kassist-admin.yatinkare.com", "custom_domain": true }
+  ],
   "observability": {
     "enabled": true
   }

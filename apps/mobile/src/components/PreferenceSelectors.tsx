@@ -15,6 +15,10 @@ const COUNTRY_SEARCH_ALIASES: Record<string, string[]> = {
   'United Kingdom': ['uk', 'britain', 'british', 'england'],
   'United Arab Emirates': ['uae', 'dubai'],
   'Czech Republic': ['czechia'],
+  Uzbekistan: ['uzbek', 'uzb'],
+  Kazakhstan: ['kazakh', 'kazak', 'kz'],
+  Nepal: ['nepali', 'nepalese', 'np'],
+  Indonesia: ['indonesian', 'bahasa', 'id'],
 };
 
 export function filterNationalities(query: string): string[] {
