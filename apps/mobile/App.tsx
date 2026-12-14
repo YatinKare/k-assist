@@ -14,6 +14,7 @@ import {
   Manrope_800ExtraBold,
 } from '@expo-google-fonts/manrope';
 import { colors } from './src/data';
+import { BrandMark } from './src/components/BrandMark';
 import { fetchCatalog, type BookingRecord } from './src/lib/bookingApi';
 import { CurrencyPickerOverlay, CurrencyProvider, useCurrency } from './src/lib/currency';
 import { LiquidGlassGroup, LiquidGlassSurface } from './src/lib/liquidGlass';
@@ -389,9 +390,7 @@ function Shell() {
         importantForAccessibility={overlayVisible ? 'no-hide-descendants' : 'auto'}
       >
         <View style={styles.brand}>
-          <View style={styles.mark}>
-            <Text style={styles.markText}>K</Text>
-          </View>
+          <BrandMark size={32} variant="badge" />
           <Text style={styles.wordmark}>
             K-Assist<Text style={styles.wordmarkDot}>.</Text>
           </Text>

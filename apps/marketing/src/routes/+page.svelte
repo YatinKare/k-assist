@@ -10,6 +10,7 @@
   import X from "@lucide/svelte/icons/x";
   import GlassDock from "../lib/GlassDock.svelte";
   import BookingJourney from "../lib/BookingJourney.svelte";
+  import BrandMark from "../lib/BrandMark.svelte";
 
   let role = $state("");
   let email = $state("");
@@ -53,7 +54,7 @@
 <div class="site" id="top">
   <header class="wrap">
     <a class="brand" href="#top" aria-label="K-Assist home">
-      <span class="brand-mark" aria-hidden="true">K</span>K-Assist.
+      <BrandMark size={38} variant="on-white" class="brand-mark-svg" />K-Assist.
     </a>
     <nav class="main-nav" aria-label="Main navigation">
       <a href="#help">The help</a><a href="#how">The process</a><a
@@ -176,9 +177,9 @@
     <div class="footer-main wrap">
       <div class="footer-brand">
         <a class="brand" href="#top">
-          <span class="brand-mark" aria-hidden="true">K</span>K-Assist.
+          <BrandMark size={38} variant="badge" class="brand-mark-svg" />K-Assist.
         </a>
-        <p>A helping hand from your country.<br />For life in Korea.</p>
+        <p>Your life in Korea, made easier.<br />Practical help from someone from your country.</p>
       </div>
       <nav class="footer-nav" aria-label="Footer navigation">
         <h3>Explore</h3>
@@ -332,18 +333,11 @@
     font-weight: 800;
     white-space: nowrap;
   }
-  .brand-mark {
-    display: grid;
-    place-items: center;
-    width: 35px;
+  :global(.brand-mark-svg) {
+    display: block;
+    width: 38px;
     height: 38px;
-    background: white;
-    color: #2457c8;
-    border-radius: 10px;
-    font-size: 28px;
-    font-weight: 800;
-    letter-spacing: -2px;
-    padding-right: 2px;
+    flex-shrink: 0;
   }
   header {
     position: absolute;
@@ -863,10 +857,9 @@
       font-size: 23px;
       gap: 9px;
     }
-    .brand-mark {
-      width: 31px;
+    :global(.brand-mark-svg) {
+      width: 34px;
       height: 34px;
-      font-size: 25px;
     }
     .main-nav {
       gap: 18px;
@@ -1035,10 +1028,9 @@
       font-size: 21px;
       gap: 7px;
     }
-    .brand-mark {
-      width: 28px;
-      height: 31px;
-      font-size: 23px;
+    :global(.brand-mark-svg) {
+      width: 30px;
+      height: 30px;
     }
     .hero-inner {
       padding-top: 145px;
