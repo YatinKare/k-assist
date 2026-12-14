@@ -1037,7 +1037,10 @@ export function renderDashboardHtml(username: string): string {
           const natLabel = Array.isArray(app.nationalities) && app.nationalities.length
             ? app.nationalities.join(', ')
             : (app.nationality || '—');
-          const hasPhoto = typeof app.avatar_url === 'string' && (/^https?:\/\//i.test(app.avatar_url) || app.avatar_url.indexOf('private-avatar:') === 0);
+          const isHttpUrl = function (u) {
+            return typeof u === 'string' && (u.slice(0, 8).toLowerCase() === 'https://' || u.slice(0, 7).toLowerCase() === 'http://');
+          };
+          const hasPhoto = typeof app.avatar_url === 'string' && (isHttpUrl(app.avatar_url) || app.avatar_url.indexOf('private-avatar:') === 0);
           const photoSrc = !hasPhoto
             ? ''
             : app.avatar_url.indexOf('private-avatar:') === 0
@@ -1153,7 +1156,7 @@ export function renderDashboardHtml(username: string): string {
                 const trimmed = val.trim();
                 const src = trimmed.indexOf('private-avatar:') === 0
                   ? '/api/avatar-preview?ref=' + encodeURIComponent(trimmed)
-                  : (/^https?:\/\//i.test(trimmed) ? trimmed : '');
+                  : ((trimmed.slice(0, 8).toLowerCase() === 'https://' || trimmed.slice(0, 7).toLowerCase() === 'http://') ? trimmed : '');
                 if (!src) return esc(trimmed);
                 const label = trimmed.indexOf('private-avatar:') === 0 ? 'Private upload (pending approval)' : 'Published active photo';
                 return '<div style="display:flex;align-items:center;gap:10px;"><img class="applicant-avatar" src="' + esc(src) + '" alt="Headshot" /><span>' + esc(label) + '</span></div>';
