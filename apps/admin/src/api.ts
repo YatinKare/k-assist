@@ -37,6 +37,36 @@ import type {
 } from './types.ts';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const PRIVATE_AVATAR_BUCKET = 'assistant-avatars-private';
+const PUBLIC_AVATAR_BUCKET = 'assistant-avatars';
+const PRIVATE_AVATAR_PREFIX = 'private-avatar:';
+const PRIVATE_AVATAR_PATH_RE =
+  /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/headshot-[a-zA-Z0-9._-]+\.(jpg|jpeg|png|webp|heic|heif)$/i;
+
+function parsePrivateAvatarRef(value: string): { path: string; ownerId: string; ext: string } | null {
+  const trimmed = value.trim();
+  if (!trimmed.startsWith(PRIVATE_AVATAR_PREFIX)) return null;
+  const path = trimmed.slice(PRIVATE_AVATAR_PREFIX.length);
+  const match = path.match(PRIVATE_AVATAR_PATH_RE);
+  if (!match) return null;
+  return { path, ownerId: match[1].toLowerCase(), ext: match[2].toLowerCase() };
+}
+
+function extractPublicAvatarObjectPath(avatarUrl: string | null | undefined, profileId: string): string | null {
+  if (!avatarUrl) return null;
+  const marker = `/storage/v1/object/public/${PUBLIC_AVATAR_BUCKET}/`;
+  const idx = avatarUrl.indexOf(marker);
+  if (idx === -1) return null;
+  const rawPath = avatarUrl.slice(idx + marker.length).split('?')[0];
+  let decodedPath: string;
+  try {
+    decodedPath = decodeURIComponent(rawPath);
+  } catch {
+    return null;
+  }
+  if (!decodedPath.toLowerCase().startsWith(`${profileId.toLowerCase()}/`)) return null;
+  return decodedPath;
+}
 const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const MAX_PG_INT = 2_147_483_647;
 const VALID_RADII = new Set([5, 10, 20, 30, 50]);
@@ -260,6 +290,66 @@ async function applyApprovedChangeRequest(
       const langs = parseStringArray(proposed.languages, 'languages');
       profilePatch.languages = langs;
       profilePatch.preferred_language = langs[0];
+    }
+    if ('avatar_url' in profilePatch && typeof profilePatch.avatar_url === 'string') {
+      const candidate = profilePatch.avatar_url;
+      if (candidate.startsWith(PRIVATE_AVATAR_PREFIX)) {
+        const parsed = parsePrivateAvatarRef(candidate);
+        if (!parsed || parsed.ownerId !== req.auth_user_id.toLowerCase()) {
+          throw new HttpError(400, 'Invalid proposed private headshot reference.');
+        }
+        if (!supabase.downloadStorageObject || !supabase.uploadStorageObject) {
+          throw new HttpError(500, 'Storage promotion client is not configured.');
+        }
+
+        const existingProfiles = await supabase.select<ProfileRow>(
+          'profiles',
+          `select=id,avatar_url&id=eq.${encodeURIComponent(req.profile_id)}`,
+        );
+        const previousPublicPath = extractPublicAvatarObjectPath(
+          existingProfiles[0]?.avatar_url,
+          req.profile_id,
+        );
+
+        const { bytes, contentType } = await supabase.downloadStorageObject(
+          PRIVATE_AVATAR_BUCKET,
+          parsed.path,
+        );
+        const rand = crypto.randomUUID().slice(0, 8);
+        const publicPath = `${req.profile_id}/avatar-${Date.now()}-${rand}.${parsed.ext}`;
+        const { publicUrl } = await supabase.uploadStorageObject(
+          PUBLIC_AVATAR_BUCKET,
+          publicPath,
+          bytes,
+          contentType,
+        );
+        profilePatch.avatar_url = publicUrl;
+
+        try {
+          await supabase.update<ProfileRow>(
+            'profiles',
+            `id=eq.${encodeURIComponent(req.profile_id)}`,
+            profilePatch,
+          );
+        } catch (err) {
+          if (supabase.deleteStorageObject) {
+            await supabase.deleteStorageObject(PUBLIC_AVATAR_BUCKET, publicPath).catch(() => {});
+          }
+          throw err;
+        }
+
+        // Best-effort cleanup of superseded public avatar and consumed private draft
+        if (supabase.deleteStorageObject) {
+          if (previousPublicPath && previousPublicPath !== publicPath) {
+            await supabase.deleteStorageObject(PUBLIC_AVATAR_BUCKET, previousPublicPath).catch(() => {});
+          }
+          await supabase.deleteStorageObject(PRIVATE_AVATAR_BUCKET, parsed.path).catch(() => {});
+        }
+        return;
+      }
+      if (candidate && !/^https?:\/\//i.test(candidate)) {
+        throw new HttpError(400, 'Invalid proposed avatar_url.');
+      }
     }
     if (Object.keys(profilePatch).length > 0) {
       await supabase.update<ProfileRow>('profiles', `id=eq.${encodeURIComponent(req.profile_id)}`, profilePatch);
@@ -692,6 +782,31 @@ export async function handleApiRequest(
     }
 
     const supabase = getSupabase(env, deps);
+
+    // -----------------------------------------------------------------------
+    // 0. Authenticated Admin Private Avatar Preview Proxy (#75)
+    // -----------------------------------------------------------------------
+    if (pathname === '/api/avatar-preview' && (method === 'GET' || method === 'HEAD')) {
+      const ref = url.searchParams.get('ref')?.trim() ?? '';
+      const parsed = parsePrivateAvatarRef(ref);
+      if (!parsed) {
+        throw new HttpError(400, 'Invalid private avatar reference.');
+      }
+      if (!supabase.downloadStorageObject) {
+        throw new HttpError(500, 'Storage download client is not configured.');
+      }
+      const { bytes, contentType } = await supabase.downloadStorageObject(
+        PRIVATE_AVATAR_BUCKET,
+        parsed.path,
+      );
+      const headers = applySecurityHeaders(
+        new Headers({
+          'Content-Type': contentType,
+        }),
+      );
+      headers.set('Cache-Control', 'private, no-store');
+      return new Response(method === 'HEAD' ? null : bytes, { status: 200, headers });
+    }
 
     // -----------------------------------------------------------------------
     // 1. Applications

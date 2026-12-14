@@ -3,6 +3,7 @@ import {
   Modal,
   Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -89,15 +90,6 @@ export default function WeeklyAvailabilityEditor({
     const existing = windows[index];
     if (!existing) return;
     void Haptics.selectionAsync();
-
-    if (Platform.OS === 'web') {
-      const current = existing[field];
-      const stepped = field === 'start_minute'
-        ? (current + 60 > 1320 ? 480 : current + 60)
-        : (current + 60 > 1440 ? 600 : current + 60);
-      applyTimeChange(index, field, minutesToPickerDate(stepped));
-      return;
-    }
 
     const currentMinutes = existing[field] === 1440 ? 1410 : existing[field];
     setActivePicker({
@@ -297,6 +289,74 @@ export default function WeeklyAvailabilityEditor({
           minuteInterval={30}
           onChange={handleNativePickerChange}
         />
+      ) : null}
+
+      {activePicker && Platform.OS === 'web' ? (
+        <Modal
+          visible
+          transparent
+          animationType="fade"
+          onRequestClose={() => setActivePicker(null)}
+        >
+          <View style={styles.iosModalBackdrop}>
+            <View style={[styles.iosModalSheet, { maxHeight: 380 }]}>
+              <View style={styles.iosModalHeader}>
+                <Pressable onPress={() => setActivePicker(null)} style={styles.iosHeaderBtn}>
+                  <Text style={styles.iosCancelText}>Cancel</Text>
+                </Pressable>
+                <Text style={styles.iosModalTitle}>
+                  {activePicker.field === 'start_minute' ? 'Start time (KST)' : 'End time (KST)'}
+                </Text>
+                <View style={styles.iosHeaderBtn} />
+              </View>
+              <ScrollView style={{ maxHeight: 300 }} contentContainerStyle={{ padding: 12, flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                {Array.from({ length: 48 }, (_, idx) => {
+                  const mins = activePicker.field === 'end_minute' ? (idx + 1) * 30 : idx * 30;
+                  const current = windows[activePicker.index]?.[activePicker.field];
+                  const selected = current === mins;
+                  return (
+                    <Pressable
+                      key={mins}
+                      accessibilityRole="button"
+                      onPress={() => {
+                        if (mins === 1440) {
+                          onChangeWindows(
+                            windows.map((entry, idx2) =>
+                              idx2 === activePicker.index
+                                ? { ...entry, end_minute: 1440 }
+                                : entry,
+                            ),
+                          );
+                        } else {
+                          applyTimeChange(activePicker.index, activePicker.field, minutesToPickerDate(mins));
+                        }
+                        setActivePicker(null);
+                      }}
+                      style={{
+                        paddingHorizontal: 12,
+                        paddingVertical: 8,
+                        borderRadius: 10,
+                        borderWidth: 1,
+                        borderColor: selected ? colors.blue : colors.line,
+                        backgroundColor: selected ? colors.blue : colors.white,
+                      }}
+                    >
+                      <Text
+                        style={{
+                          fontFamily: 'Manrope_700Bold',
+                          fontSize: 13,
+                          color: selected ? colors.white : colors.navy,
+                        }}
+                      >
+                        {minutesToTimeLabel(mins)}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+            </View>
+          </View>
+        </Modal>
       ) : null}
 
       {activePicker && Platform.OS === 'ios' ? (

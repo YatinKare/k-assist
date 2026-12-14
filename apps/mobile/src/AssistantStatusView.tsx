@@ -49,6 +49,7 @@ import {
   type DateExclusionDraft,
   type WeeklyAvailabilityWindow,
 } from './lib/assistantApplicationApi';
+import { useResolvedAvatarUri } from './lib/useResolvedAvatarUri';
 import { SUPPORT_MAILTO } from './lib/legal';
 import { useOnboarding } from './lib/onboarding';
 import type { BookingSession } from './lib/supabase';
@@ -278,6 +279,8 @@ export default function AssistantStatusView({
 
   const hasSavedDraft = status === 'draft' || Boolean(application && application.status === 'draft');
   const setupBioWords = countBioWords(setupBio);
+  const setupAvatarRef = application?.avatar_url || profile?.avatarUrl || '';
+  const resolvedSetupAvatarUri = useResolvedAvatarUri(setupAvatarRef, session);
 
   return (
     <View style={styles.root}>
@@ -595,17 +598,18 @@ export default function AssistantStatusView({
                 your profile — your private address and bank details remain hidden.
               </Text>
 
-              {isValidUploadedAvatarUrl(application?.avatar_url || profile?.avatarUrl) ? (
+              {isValidUploadedAvatarUrl(setupAvatarRef) && resolvedSetupAvatarUri ? (
                 <View style={styles.setupAvatarBanner}>
                   <Image
-                    source={{ uri: (application?.avatar_url || profile?.avatarUrl) ?? '' }}
+                    source={{ uri: resolvedSetupAvatarUri }}
                     style={styles.setupAvatarImg}
                     accessibilityLabel="Approved profile headshot"
                   />
                   <View style={styles.flex1}>
                     <Text style={styles.fieldLabel}>Approved headshot</Text>
                     <Text style={styles.cardBody}>
-                      Your uploaded headshot will appear on your public Assistant card.
+                      Your approved headshot will be published on your public Assistant card when
+                      you finish setup.
                     </Text>
                   </View>
                 </View>

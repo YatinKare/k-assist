@@ -6,8 +6,11 @@ import {
   clampStep,
   countBioWords,
   createEmptyApplicationDraft,
+  extractPrivateAvatarPath,
   formatAssistantStatusMeta,
+  isPrivateAvatarRef,
   isValidIsoDateString,
+  isValidUploadedAvatarUrl,
   MAX_BIO_WORDS,
   minutesToTimeLabel,
   normalizeAssistantStatus,
@@ -58,8 +61,9 @@ test('validates all 4 steps and complete application submission', () => {
   draft.consent_accepted = true;
   assert.equal(validateApplicationStep(0, draft), null);
 
-  // Step 1 requires bio, private address + coords, and contact handle
+  // Step 1 requires uploaded headshot, bio, private address + coords, and contact handle
   assert.ok(validateApplicationStep(1, draft));
+  draft.avatar_url = 'private-avatar:11111111-2222-4333-8444-555555555555/headshot-1734123456789-abc12345.jpg';
   draft.bio = Array.from({ length: 205 }, () => 'word').join(' ');
   assert.match(validateApplicationStep(1, draft) ?? '', /200 words/);
 
@@ -105,4 +109,18 @@ test('normalizes assistant statuses and clamps step numbers safely', () => {
   assert.equal(normalizeAssistantStatus('unknown_value'), 'none');
   assert.equal(formatAssistantStatusMeta('active').label, 'Active Assistant');
   assert.equal(formatAssistantStatusMeta('changes_requested').label, 'Changes requested');
+});
+
+test('validates private avatar references strictly and rejects presets or traversal', () => {
+  const validPrivate = 'private-avatar:11111111-2222-4333-8444-555555555555/headshot-1734123456789-ab12cd34.jpg';
+  assert.equal(isPrivateAvatarRef(validPrivate), true);
+  assert.equal(
+    extractPrivateAvatarPath(validPrivate),
+    '11111111-2222-4333-8444-555555555555/headshot-1734123456789-ab12cd34.jpg',
+  );
+  assert.equal(isValidUploadedAvatarUrl(validPrivate), true);
+  assert.equal(isValidUploadedAvatarUrl('https://example.supabase.co/storage/v1/object/public/assistant-avatars/p1/avatar.jpg'), true);
+  assert.equal(isValidUploadedAvatarUrl('preset:ananya'), false);
+  assert.equal(isPrivateAvatarRef('private-avatar:../etc/passwd'), false);
+  assert.equal(isValidUploadedAvatarUrl('private-avatar:11111111-2222-4333-8444-555555555555/../secret.jpg'), false);
 });

@@ -42,6 +42,7 @@ import {
   clampStep,
   CONTACT_METHOD_OPTIONS,
   countBioWords,
+  deletePrivateAssistantHeadshot,
   isValidUploadedAvatarUrl,
   KOREAN_BANK_PRESETS,
   MAX_BIO_WORDS,
@@ -55,6 +56,7 @@ import {
   type AssistantApplicationDraft,
   type SelectedServiceDraft,
 } from './lib/assistantApplicationApi';
+import { useResolvedAvatarUri } from './lib/useResolvedAvatarUri';
 import { formatKrw } from './lib/format';
 import { LEGAL_URLS } from './lib/legal';
 import {
@@ -247,6 +249,7 @@ export default function AssistantApplicationFlow({
           fileSize: asset.fileSize,
         },
         session,
+        { previousAvatarRef: draftRef.current.avatar_url },
       );
 
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
@@ -496,6 +499,22 @@ export default function AssistantApplicationFlow({
   const bioWords = countBioWords(draft.bio);
   const bioOverLimit = bioWords > MAX_BIO_WORDS;
   const hasUploadedHeadshot = isValidUploadedAvatarUrl(draft.avatar_url);
+  const resolvedHeadshotUri = useResolvedAvatarUri(draft.avatar_url, session);
+
+  const handleRemoveHeadshot = useCallback(async () => {
+    if (uploadingPhoto || submitting || !draftRef.current.avatar_url) return;
+    const oldRef = draftRef.current.avatar_url;
+    setPhotoError(null);
+    const updated: AssistantApplicationDraft = {
+      ...draftRef.current,
+      avatar_url: '',
+      current_step: stepRef.current,
+    };
+    draftRef.current = updated;
+    setDraft(updated);
+    void deletePrivateAssistantHeadshot(oldRef, session).catch(() => {});
+    await persistDraftNow(updated).catch(() => {});
+  }, [persistDraftNow, session, submitting, uploadingPhoto]);
   const activeContactMeta =
     CONTACT_METHOD_OPTIONS.find((item) => item.id === draft.preferred_contact_method) ??
     CONTACT_METHOD_OPTIONS[0];
@@ -718,14 +737,14 @@ export default function AssistantApplicationFlow({
                 <Text style={styles.requiredHint}>Required</Text>
               </View>
               <Text style={styles.fieldHint}>
-                Upload a clear front-facing photo of yourself (JPG, PNG, or WebP, max 5 MB). Shown on
-                your public Assistant card after approval.
+                Upload a clear front-facing photo of yourself (JPG, PNG, or WebP, max 5 MB). Kept
+                private during review and published only after approval and profile setup.
               </Text>
               <View style={styles.headshotRow}>
-                {hasUploadedHeadshot ? (
+                {hasUploadedHeadshot && resolvedHeadshotUri ? (
                   <Image
                     testID="assistant-headshot-preview"
-                    source={{ uri: draft.avatar_url }}
+                    source={{ uri: resolvedHeadshotUri }}
                     style={styles.headshotPreview}
                     accessibilityLabel="Uploaded headshot preview"
                   />
@@ -735,35 +754,52 @@ export default function AssistantApplicationFlow({
                   </View>
                 )}
                 <View style={styles.flex1}>
-                  <Pressable
-                    testID="assistant-headshot-upload-btn"
-                    accessibilityRole="button"
-                    accessibilityLabel={hasUploadedHeadshot ? 'Replace headshot photo' : 'Upload headshot photo'}
-                    disabled={uploadingPhoto || submitting}
-                    onPress={() => void handlePickHeadshot()}
-                    style={({ pressed }) => [
-                      styles.uploadBtn,
-                      uploadingPhoto && styles.uploadBtnDisabled,
-                      pressed && !uploadingPhoto && styles.pressed,
-                    ]}
-                  >
-                    {uploadingPhoto ? (
-                      <>
-                        <ActivityIndicator size="small" color={colors.white} />
-                        <Text style={styles.uploadBtnText}>Uploading…</Text>
-                      </>
-                    ) : (
-                      <>
-                        <Upload size={15} color={colors.white} strokeWidth={2.2} />
-                        <Text style={styles.uploadBtnText}>
-                          {hasUploadedHeadshot ? 'Replace photo' : 'Upload headshot'}
-                        </Text>
-                      </>
-                    )}
-                  </Pressable>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                    <Pressable
+                      testID="assistant-headshot-upload-btn"
+                      accessibilityRole="button"
+                      accessibilityLabel={hasUploadedHeadshot ? 'Replace headshot photo' : 'Upload headshot photo'}
+                      disabled={uploadingPhoto || submitting}
+                      onPress={() => void handlePickHeadshot()}
+                      style={({ pressed }) => [
+                        styles.uploadBtn,
+                        uploadingPhoto && styles.uploadBtnDisabled,
+                        pressed && !uploadingPhoto && styles.pressed,
+                      ]}
+                    >
+                      {uploadingPhoto ? (
+                        <>
+                          <ActivityIndicator size="small" color={colors.white} />
+                          <Text style={styles.uploadBtnText}>Uploading…</Text>
+                        </>
+                      ) : (
+                        <>
+                          <Upload size={15} color={colors.white} strokeWidth={2.2} />
+                          <Text style={styles.uploadBtnText}>
+                            {hasUploadedHeadshot ? 'Replace photo' : 'Upload headshot'}
+                          </Text>
+                        </>
+                      )}
+                    </Pressable>
+                    {hasUploadedHeadshot && !uploadingPhoto ? (
+                      <Pressable
+                        testID="assistant-headshot-remove-btn"
+                        accessibilityRole="button"
+                        accessibilityLabel="Remove headshot photo"
+                        disabled={submitting}
+                        onPress={() => void handleRemoveHeadshot()}
+                        style={({ pressed }) => [
+                          { paddingHorizontal: 10, paddingVertical: 8, borderRadius: 10, borderWidth: 1, borderColor: '#E3E7EF', backgroundColor: colors.white },
+                          pressed && styles.pressed,
+                        ]}
+                      >
+                        <Text style={{ fontFamily: 'Manrope_600SemiBold', fontSize: 12, color: colors.muted }}>Remove</Text>
+                      </Pressable>
+                    ) : null}
+                  </View>
                   <Text style={styles.headshotStatus}>
                     {hasUploadedHeadshot
-                      ? 'Headshot uploaded and saved to your draft.'
+                      ? 'Private headshot saved to your draft (visible only to you and K-Assist reviewers).'
                       : 'No photo uploaded yet.'}
                   </Text>
                 </View>

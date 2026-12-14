@@ -1,8 +1,8 @@
 <script>
   import { onMount } from "svelte";
-  import HandHelping from "@lucide/svelte/icons/hand-helping";
-  import UserRoundPlus from "@lucide/svelte/icons/user-round-plus";
-  let { onAssistance, onAssistant } = $props();
+  import Compass from "@lucide/svelte/icons/compass";
+  import Download from "@lucide/svelte/icons/download";
+  let { appUrl = "https://kassist.yatinkare.com", onDownload } = $props();
   let dock;
   let displacement = $state("");
   let useRefraction = $state(false);
@@ -115,14 +115,14 @@
   onpointerleave={() => dock.style.removeProperty("--shine-x")}
 >
   <span class="dock-optics" aria-hidden="true"></span>
-  <button class="assistance" onclick={onAssistance}>
-    <HandHelping size={20} stroke-width={1.8} aria-hidden="true" /><span>
-      Get Assistance
+  <a class="dock-action assistance" href={appUrl}>
+    <Compass size={20} stroke-width={1.8} aria-hidden="true" /><span>
+      Start your experience
     </span>
-  </button>
-  <button class="assistant" onclick={onAssistant}>
-    <UserRoundPlus size={20} stroke-width={1.8} aria-hidden="true" /><span>
-      Become An Assistant
+  </a>
+  <button class="dock-action assistant" type="button" onclick={onDownload}>
+    <Download size={20} stroke-width={1.8} aria-hidden="true" /><span>
+      Download the app
     </span>
   </button>
 </nav>
@@ -183,7 +183,7 @@
       inset -1px -1px 0 #fff6;
     z-index: 2;
   }
-  .glass-dock button {
+  .glass-dock .dock-action {
     position: relative;
     display: flex;
     align-items: center;
@@ -198,6 +198,7 @@
     font-size: 14px;
     cursor: pointer;
     white-space: nowrap;
+    text-decoration: none;
     transition:
       background 0.2s,
       transform 0.2s;
@@ -221,10 +222,10 @@
   .glass-dock .assistant:hover {
     background: #fff;
   }
-  .glass-dock button:active {
+  .glass-dock .dock-action:active {
     transform: scale(0.97);
   }
-  .glass-dock button:focus-visible {
+  .glass-dock .dock-action:focus-visible {
     outline: 3px solid #f0bc5c;
     outline-offset: 3px;
     z-index: 3;
@@ -248,7 +249,7 @@
       gap: 5px;
       bottom: max(14px, env(safe-area-inset-bottom));
     }
-    .glass-dock button {
+    .glass-dock .dock-action {
       font-size: 12px;
       gap: 7px;
       padding: 0 8px;
@@ -259,10 +260,10 @@
     }
   }
   @media (prefers-reduced-motion: reduce) {
-    .glass-dock button {
+    .glass-dock .dock-action {
       transition: none;
     }
-    .glass-dock button:active {
+    .glass-dock .dock-action:active {
       transform: none;
     }
     .refractive .dock-optics {
@@ -290,7 +291,7 @@
       background: Canvas;
       border: 1px solid ButtonText;
     }
-    .glass-dock button {
+    .glass-dock .dock-action {
       border: 1px solid ButtonText;
       color: ButtonText;
       background: ButtonFace;

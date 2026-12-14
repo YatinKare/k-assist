@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { Info } from 'lucide-react-native';
-import { Avatar, TouchableRipple } from 'react-native-paper';
+import { TouchableRipple } from 'react-native-paper';
 import { colors, getServiceExplanation } from '../data';
 import { useOnboarding } from '../lib/onboarding';
-import type { HomeProps, ServiceItem } from '../types';
+import type { HomeProps } from '../types';
 import { HelperCard, ServiceIcon } from '../ui';
 
 export default function ServicesHome({
@@ -16,9 +16,7 @@ export default function ServicesHome({
   onRetry,
   onOpen,
 }: HomeProps) {
-  const { fontScale } = useWindowDimensions();
   const { languages, nationalities } = useOnboarding();
-  const columns = fontScale >= 1.5 ? 1 : 2;
   const [selectedServiceId, setSelectedServiceId] = useState<string | null>(
     services[0]?.id ?? null,
   );
@@ -31,29 +29,22 @@ export default function ServicesHome({
   }, [services, selectedServiceId]);
 
   const serviceRows = useMemo(() => {
-    const rows: ServiceItem[][] = [];
-    for (let i = 0; i < services.length; i += columns) {
-      rows.push(services.slice(i, i + columns));
-    }
-    return rows;
-  }, [columns, services]);
+    if (services.length <= 4) return [services];
+    const splitAt = Math.ceil(services.length / 2);
+    return [services.slice(0, splitAt), services.slice(splitAt)];
+  }, [services]);
 
   const selected =
     services.find(service => service.id === selectedServiceId) ?? services[0] ?? null;
 
-  const people = useMemo(() => {
-    if (!selected) return [];
+  const { exactMatches, allForService } = useMemo(() => {
+    if (!selected) return { exactMatches: [], allForService: [] };
     const normalizedLangs = new Set(languages.map(item => item.trim().toLowerCase()));
     const normalizedNationalities = new Set(
       nationalities.map(item => item.trim().toLowerCase()),
     );
-    return helpers
-      .filter(
-        helper =>
-          helper.languages.some(lang => normalizedLangs.has(lang.toLowerCase())) &&
-          helper.offerings.some(offering => offering.serviceId === selected.id),
-      )
-      .sort((a, b) => {
+    const sortByNationality = (list: typeof helpers) =>
+      [...list].sort((a, b) => {
         const aMatch = a.nationalities.some(nat =>
           normalizedNationalities.has(nat.trim().toLowerCase()),
         )
@@ -66,7 +57,20 @@ export default function ServicesHome({
           : 1;
         return aMatch - bMatch;
       });
+    const offeringHelpers = helpers.filter(helper =>
+      helper.offerings.some(offering => offering.serviceId === selected.id),
+    );
+    const langMatched = offeringHelpers.filter(helper =>
+      helper.languages.some(lang => normalizedLangs.has(lang.toLowerCase())),
+    );
+    return {
+      exactMatches: sortByNationality(langMatched),
+      allForService: sortByNationality(offeringHelpers),
+    };
   }, [helpers, languages, nationalities, selected]);
+
+  const showingFallbackAll = exactMatches.length === 0 && allForService.length > 0;
+  const people = showingFallbackAll ? allForService : exactMatches;
 
   return (
     <ScrollView
@@ -102,45 +106,58 @@ export default function ServicesHome({
             <Text style={styles.countLabel}>{services.length} options</Text>
           </View>
 
-          <View style={styles.grid}>
-            {serviceRows.map((row, rowIndex) => (
-              <View key={rowIndex} style={styles.gridRow}>
-                {row.map(service => {
-                  const active = selected.id === service.id;
-                  return (
-                    <TouchableRipple
-                      key={service.id}
-                      accessibilityRole="button"
-                      accessibilityState={{ selected: active }}
-                      accessibilityLabel={`${service.name}. ${getServiceExplanation(service)}`}
-                      onPress={() => {
-                        if (service.id !== selected.id) {
-                          void Haptics.selectionAsync();
-                          setSelectedServiceId(service.id);
-                        }
-                      }}
-                      style={styles.serviceTile}
-                    >
-                      <View style={[styles.serviceTileSurface, active && styles.serviceTileActive]}
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            style={styles.pillScroller}
+            contentContainerStyle={styles.pillScrollerContent}
+          >
+            <View style={styles.pillRows}>
+              {serviceRows.map((row, rowIndex) => (
+                <View key={rowIndex} style={styles.pillRow}>
+                  {row.map(service => {
+                    const active = selected.id === service.id;
+                    return (
+                      <TouchableRipple
+                        key={service.id}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: active }}
+                        accessibilityLabel={`${service.name}. ${getServiceExplanation(service)}`}
+                        onPress={() => {
+                          if (service.id !== selected.id) {
+                            void Haptics.selectionAsync();
+                            setSelectedServiceId(service.id);
+                          }
+                        }}
+                        style={styles.servicePill}
                       >
-                        <Avatar.Icon
-                          size={36}
-                          color={active ? colors.white : colors.blue}
-                          style={[styles.iconWrap, active && styles.iconWrapActive]}
-                          icon={({ color }) => <ServiceIcon name={service.icon} size={18} color={color} />}
-                        />
-                        <Text
-                          style={[styles.serviceName, active && styles.serviceNameActive]}
+                        <View
+                          style={[
+                            styles.servicePillSurface,
+                            active && styles.servicePillActive,
+                          ]}
                         >
-                          {service.name}
-                        </Text>
-                      </View>
-                    </TouchableRipple>
-                  );
-                })}
-              </View>
-            ))}
-          </View>
+                          <View style={[styles.iconWrap, active && styles.iconWrapActive]}>
+                            <ServiceIcon
+                              name={service.icon}
+                              size={15}
+                              color={active ? colors.white : colors.blue}
+                            />
+                          </View>
+                          <Text
+                            numberOfLines={1}
+                            style={[styles.serviceName, active && styles.serviceNameActive]}
+                          >
+                            {service.name}
+                          </Text>
+                        </View>
+                      </TouchableRipple>
+                    );
+                  })}
+                </View>
+              ))}
+            </View>
+          </ScrollView>
 
           <View
             testID="selected-service-explanation"
@@ -155,6 +172,14 @@ export default function ServicesHome({
               {people.length} {people.length === 1 ? 'Person' : 'People'} who can help
             </Text>
           </View>
+
+          {showingFallbackAll ? (
+            <View style={styles.fallbackNotice}>
+              <Text style={styles.fallbackNoticeText}>
+                No assistants speaking {languages.join(' or ')} for {selected.name} yet — showing all available assistants below.
+              </Text>
+            </View>
+          ) : null}
 
           {people.length > 0 ? (
             <View style={styles.helperList}>
@@ -183,8 +208,8 @@ export default function ServicesHome({
 
 const styles = StyleSheet.create({
   scroll: { flex: 1, backgroundColor: colors.cream },
-  content: { paddingHorizontal: 20, paddingTop: 12, paddingBottom: 108 },
-  headingBlock: { marginBottom: 28 },
+  content: { paddingHorizontal: 18, paddingTop: 8, paddingBottom: 108 },
+  headingBlock: { marginBottom: 14 },
   loadingState: {
     alignItems: 'center',
     justifyContent: 'center',
@@ -232,22 +257,22 @@ const styles = StyleSheet.create({
   },
   title: {
     color: colors.navy,
-    fontSize: 28,
-    lineHeight: 34,
-    letterSpacing: -0.7,
+    fontSize: 24,
+    lineHeight: 30,
+    letterSpacing: -0.6,
     fontFamily: 'Manrope_800ExtraBold',
-    marginTop: 4,
+    marginTop: 2,
   },
   sectionHeading: {
     flexWrap: 'wrap',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 12,
+    marginBottom: 8,
   },
   sectionTitle: {
     color: colors.navy,
-    fontSize: 15,
+    fontSize: 14,
     letterSpacing: -0.2,
     fontFamily: 'Manrope_700Bold',
   },
@@ -256,38 +281,39 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontFamily: 'Manrope_600SemiBold',
   },
-  grid: { gap: 12 },
-  gridRow: { flexDirection: 'row', gap: 12 },
-  serviceTile: {
-    flex: 1,
-    borderRadius: 16,
+  pillScroller: { marginHorizontal: -18 },
+  pillScrollerContent: { paddingHorizontal: 18, paddingVertical: 2 },
+  pillRows: { gap: 8 },
+  pillRow: { flexDirection: 'row', gap: 8 },
+  servicePill: {
+    borderRadius: 999,
   },
-  serviceTileSurface: {
-    flex: 1,
+  servicePillSurface: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
-    minHeight: 68,
-    borderRadius: 16,
-    overflow: 'hidden',
-    paddingHorizontal: 12,
-    paddingVertical: 14,
+    gap: 8,
+    height: 42,
+    borderRadius: 999,
+    paddingLeft: 7,
+    paddingRight: 14,
     backgroundColor: colors.white,
     borderWidth: 1,
-    borderColor: '#E8ECF2',
+    borderColor: '#E3E7EF',
   },
-  serviceTileActive: { backgroundColor: colors.blue, borderColor: colors.blue },
+  servicePillActive: {
+    backgroundColor: colors.blue,
+    borderColor: colors.blue,
+  },
   iconWrap: {
-    width: 36,
-    height: 36,
-    borderRadius: 12,
+    width: 28,
+    height: 28,
+    borderRadius: 14,
     backgroundColor: colors.pale,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  iconWrapActive: { backgroundColor: 'rgba(255,255,255,0.18)' },
+  iconWrapActive: { backgroundColor: 'rgba(255,255,255,0.2)' },
   serviceName: {
-    flex: 1,
     color: colors.navy,
     fontSize: 13,
     lineHeight: 17,
@@ -295,26 +321,41 @@ const styles = StyleSheet.create({
   },
   serviceNameActive: { color: colors.white },
   explanationBanner: {
-    borderRadius: 14,
+    borderRadius: 12,
     overflow: 'hidden',
-    paddingHorizontal: 14,
-    paddingVertical: 11,
-    marginTop: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    marginTop: 10,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 8,
     backgroundColor: colors.pale,
     borderColor: '#DCE6FF',
     borderWidth: 1,
   },
   explanationText: {
     color: colors.navy,
-    fontSize: 13,
-    lineHeight: 18,
+    fontSize: 12.5,
+    lineHeight: 17,
     fontFamily: 'Manrope_500Medium',
     flex: 1,
   },
-  helpersHeader: { marginTop: 20, marginBottom: 12 },
+  helpersHeader: { marginTop: 16, marginBottom: 10 },
+  fallbackNotice: {
+    marginBottom: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 12,
+    backgroundColor: colors.white,
+    borderWidth: 1,
+    borderColor: '#E3E7EF',
+  },
+  fallbackNoticeText: {
+    color: colors.muted,
+    fontSize: 12,
+    lineHeight: 17,
+    fontFamily: 'Manrope_500Medium',
+  },
   helpersTitle: {
     color: colors.navy,
     fontSize: 18,

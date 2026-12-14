@@ -8,9 +8,11 @@
   "scripts": {
     "dev:marketing": "pnpm --filter @k-assist/marketing dev",
     "build:marketing": "pnpm --filter @k-assist/marketing build",
-    "deploy:marketing": "pnpm --filter @k-assist/marketing deploy",
+    "deploy:marketing": "pnpm --filter @k-assist/marketing run deploy",
     "dev:admin": "pnpm --filter @k-assist/admin dev",
-    "deploy:admin": "pnpm --filter @k-assist/admin deploy",
+    "deploy:admin": "pnpm --filter @k-assist/admin run deploy",
+    "build:mobile-web": "pnpm --filter @k-assist/mobile run build:web",
+    "deploy:mobile-web": "pnpm --filter @k-assist/mobile run deploy:web",
     "dev:api": "LISTEN_ADDR=\"${LISTEN_ADDR:-127.0.0.1:8091}\" go -C services/api run ./cmd/server",
     "build:api": "mkdir -p bin && go -C services/api build -o ../../bin/k-assist-api ./cmd/server",
     "check": "go -C services/api vet ./... && pnpm --filter @k-assist/mobile typecheck && pnpm --filter @k-assist/admin typecheck && pnpm --filter @k-assist/admin test && pnpm build:marketing",

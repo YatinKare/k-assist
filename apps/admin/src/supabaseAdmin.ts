@@ -21,6 +21,17 @@ export interface SupabaseAdminClient {
   ): Promise<T[]>;
   update<T>(table: string, query: string, body: Record<string, unknown>): Promise<T[]>;
   delete(table: string, query: string): Promise<void>;
+  downloadStorageObject?(
+    bucket: string,
+    path: string,
+  ): Promise<{ bytes: ArrayBuffer; contentType: string }>;
+  uploadStorageObject?(
+    bucket: string,
+    path: string,
+    bytes: ArrayBuffer,
+    contentType: string,
+  ): Promise<{ publicUrl: string }>;
+  deleteStorageObject?(bucket: string, path: string): Promise<void>;
 }
 
 export function createSupabaseAdminClient(
@@ -109,6 +120,79 @@ export function createSupabaseAdminClient(
 
     async delete(table: string, query: string): Promise<void> {
       await request<unknown>('DELETE', table, query);
+    },
+
+    async downloadStorageObject(
+      bucket: string,
+      objectPath: string,
+    ): Promise<{ bytes: ArrayBuffer; contentType: string }> {
+      const encodedPath = objectPath
+        .split('/')
+        .map((seg) => encodeURIComponent(seg))
+        .join('/');
+      const url = `${baseUrl}/storage/v1/object/authenticated/${encodeURIComponent(bucket)}/${encodedPath}`;
+      const res = await fetchImpl(url, {
+        method: 'GET',
+        headers: {
+          apikey: serviceRoleKey,
+          Authorization: `Bearer ${serviceRoleKey}`,
+        },
+      });
+      if (!res.ok) {
+        throw new SupabaseHttpError(res.status, `Storage download failed (${res.status})`);
+      }
+      const rawType = (res.headers.get('Content-Type') || 'image/jpeg').split(';')[0].trim().toLowerCase();
+      const contentType = rawType.startsWith('image/') ? rawType : 'image/jpeg';
+      return { bytes: await res.arrayBuffer(), contentType };
+    },
+
+    async uploadStorageObject(
+      bucket: string,
+      objectPath: string,
+      bytes: ArrayBuffer,
+      contentType: string,
+    ): Promise<{ publicUrl: string }> {
+      const encodedPath = objectPath
+        .split('/')
+        .map((seg) => encodeURIComponent(seg))
+        .join('/');
+      const url = `${baseUrl}/storage/v1/object/${encodeURIComponent(bucket)}/${encodedPath}`;
+      const res = await fetchImpl(url, {
+        method: 'POST',
+        headers: {
+          apikey: serviceRoleKey,
+          Authorization: `Bearer ${serviceRoleKey}`,
+          'Content-Type': contentType,
+          'cache-control': '3600',
+          'x-upsert': 'false',
+        },
+        body: bytes,
+      });
+      if (!res.ok) {
+        const text = await res.text().catch(() => '');
+        throw new SupabaseHttpError(res.status, text || `Storage upload failed (${res.status})`);
+      }
+      return {
+        publicUrl: `${baseUrl}/storage/v1/object/public/${encodeURIComponent(bucket)}/${encodedPath}`,
+      };
+    },
+
+    async deleteStorageObject(bucket: string, objectPath: string): Promise<void> {
+      const encodedPath = objectPath
+        .split('/')
+        .map((seg) => encodeURIComponent(seg))
+        .join('/');
+      const url = `${baseUrl}/storage/v1/object/${encodeURIComponent(bucket)}/${encodedPath}`;
+      const res = await fetchImpl(url, {
+        method: 'DELETE',
+        headers: {
+          apikey: serviceRoleKey,
+          Authorization: `Bearer ${serviceRoleKey}`,
+        },
+      });
+      if (!res.ok && res.status !== 404) {
+        throw new SupabaseHttpError(res.status, `Storage delete failed (${res.status})`);
+      }
     },
   };
 }

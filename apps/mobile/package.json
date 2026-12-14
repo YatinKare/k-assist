@@ -7,6 +7,8 @@
     "start": "expo start --port 8082",
     "web": "node scripts/web-preview.mjs dev",
     "web:screenshot": "node scripts/web-preview.mjs screenshot",
+    "build:web": "node scripts/build-web.mjs",
+    "deploy:web": "pnpm build:web && wrangler deploy",
     "ios": "expo run:ios",
     "android": "expo run:android",
     "prebuild": "expo prebuild",

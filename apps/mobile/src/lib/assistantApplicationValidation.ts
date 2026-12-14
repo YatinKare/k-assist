@@ -131,9 +131,26 @@ export const DEFAULT_WEEKLY_AVAILABILITY: WeeklyAvailabilityWindow[] = [
   { day_of_week: 5, start_minute: 540, end_minute: 1080 },
 ];
 
+export const PRIVATE_AVATAR_PREFIX = 'private-avatar:';
+const PRIVATE_AVATAR_PATH_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/headshot-[a-zA-Z0-9._-]+\.(jpg|jpeg|png|webp|heic|heif)$/i;
+
+export function isPrivateAvatarRef(value: string | null | undefined): boolean {
+  const trimmed = value?.trim() ?? '';
+  if (!trimmed.startsWith(PRIVATE_AVATAR_PREFIX)) return false;
+  const path = trimmed.slice(PRIVATE_AVATAR_PREFIX.length);
+  return PRIVATE_AVATAR_PATH_RE.test(path);
+}
+
+export function extractPrivateAvatarPath(value: string | null | undefined): string | null {
+  if (!isPrivateAvatarRef(value)) return null;
+  return value!.trim().slice(PRIVATE_AVATAR_PREFIX.length);
+}
+
 export function isValidUploadedAvatarUrl(url: string | null | undefined): boolean {
   const trimmed = url?.trim() ?? '';
-  return /^https?:\/\/.+/i.test(trimmed) && !trimmed.startsWith('preset:');
+  if (trimmed.startsWith('preset:')) return false;
+  return isPrivateAvatarRef(trimmed) || /^https?:\/\/.+/i.test(trimmed);
 }
 
 export function normalizeNationalityList(

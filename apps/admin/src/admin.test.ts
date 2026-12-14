@@ -586,6 +586,29 @@ function createMockSupabase(db: MockDb): SupabaseAdminClient {
         }
       }
     },
+
+    async downloadStorageObject(bucket: string, path: string) {
+      const store = (db as unknown as { storage?: Map<string, { bytes: Uint8Array; contentType: string }> }).storage;
+      const entry = store?.get(`${bucket}/${path}`);
+      if (!entry) {
+        throw new Error(`Storage object not found: ${bucket}/${path}`);
+      }
+      return { bytes: entry.bytes.buffer.slice(0) as ArrayBuffer, contentType: entry.contentType };
+    },
+
+    async uploadStorageObject(bucket: string, path: string, bytes: ArrayBuffer, contentType: string) {
+      const container = db as unknown as { storage?: Map<string, { bytes: Uint8Array; contentType: string }> };
+      if (!container.storage) container.storage = new Map();
+      container.storage.set(`${bucket}/${path}`, { bytes: new Uint8Array(bytes), contentType });
+      return {
+        publicUrl: `https://example.supabase.co/storage/v1/object/public/${bucket}/${path}`,
+      };
+    },
+
+    async deleteStorageObject(bucket: string, path: string) {
+      const store = (db as unknown as { storage?: Map<string, { bytes: Uint8Array; contentType: string }> }).storage;
+      store?.delete(`${bucket}/${path}`);
+    },
   };
 }
 
@@ -1256,4 +1279,112 @@ test('booking payment verification, payout gating, refund marking, and bank sett
   assert.equal(okSettings.status, 200);
   assert.equal(db.platform_settings[0].bank_name, 'Woori Bank');
   assert.equal(db.platform_settings[0].bank_account_number, '1002-555-888999');
+});
+
+test('private avatar preview enforces admin auth/validation and profile change approval promotes photo safely', async () => {
+  const db = createFixtureDb();
+  const helper = db.profiles.find((p) => p.assistant_status === 'active')!;
+  const prevPublicUrl = `https://example.supabase.co/storage/v1/object/public/assistant-avatars/${helper.id}/avatar-old.jpg`;
+  helper.avatar_url = prevPublicUrl;
+
+  const privatePath = `${helper.auth_user_id}/headshot-1734123456789-new12345.jpg`;
+  const privateRef = `private-avatar:${privatePath}`;
+  const storage = new Map<string, { bytes: Uint8Array; contentType: string }>([
+    [`assistant-avatars/${helper.id}/avatar-old.jpg`, { bytes: new Uint8Array([1, 2, 3]), contentType: 'image/jpeg' }],
+    [`assistant-avatars-private/${privatePath}`, { bytes: new Uint8Array([9, 8, 7, 6]), contentType: 'image/jpeg' }],
+  ]);
+  (db as unknown as { storage: typeof storage }).storage = storage;
+
+  const changeReqId = '88888888-8888-4888-8888-888888888888';
+  db.assistant_change_requests.push({
+    id: changeReqId,
+    profile_id: helper.id,
+    auth_user_id: helper.auth_user_id!,
+    change_type: 'profile',
+    status: 'pending',
+    previous_data: { avatar_url: prevPublicUrl },
+    proposed_data: { avatar_url: privateRef },
+    explanation: 'Updated clearer headshot',
+    reviewer_note: null,
+    reviewed_at: null,
+    created_at: '2026-12-13T10:00:00.000Z',
+    updated_at: '2026-12-13T10:00:00.000Z',
+  });
+
+  const env = createValidEnv();
+  const handler = createAdminHandler({
+    now: () => 1_765_600_000_000,
+    createSupabase: () => createMockSupabase(db),
+  });
+
+  // 1. Guest / unauthenticated request to /api/avatar-preview must fail 401
+  const unauthRes = await handler(
+    new Request(`https://kassist-admin.yatinkare.com/api/avatar-preview?ref=${encodeURIComponent(privateRef)}`),
+    env,
+  );
+  assert.equal(unauthRes.status, 401);
+
+  const { cookie } = await loginAndGetCookie(handler, env);
+
+  // 2. Traversal / invalid ref must fail 400
+  const badRefRes = await handler(
+    new Request('https://kassist-admin.yatinkare.com/api/avatar-preview?ref=private-avatar:../secret.jpg', {
+      headers: { Cookie: cookie },
+    }),
+    env,
+  );
+  assert.equal(badRefRes.status, 400);
+
+  // 3. Authenticated admin can preview private applicant/change headshot with no-store
+  const okPreview = await handler(
+    new Request(`https://kassist-admin.yatinkare.com/api/avatar-preview?ref=${encodeURIComponent(privateRef)}`, {
+      headers: { Cookie: cookie },
+    }),
+    env,
+  );
+  assert.equal(okPreview.status, 200);
+  assert.equal(okPreview.headers.get('Content-Type'), 'image/jpeg');
+  assert.equal(okPreview.headers.get('Cache-Control'), 'private, no-store');
+  assert.deepEqual(new Uint8Array(await okPreview.arrayBuffer()), new Uint8Array([9, 8, 7, 6]));
+
+  // 4. Rejecting a cross-user avatar ref leaves previous approved photo active
+  const badCrId = '99999999-9999-4999-8999-999999999999';
+  db.assistant_change_requests.push({
+    id: badCrId,
+    profile_id: helper.id,
+    auth_user_id: helper.auth_user_id!,
+    change_type: 'profile',
+    status: 'pending',
+    previous_data: { avatar_url: prevPublicUrl },
+    proposed_data: { avatar_url: 'private-avatar:aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/headshot-1-stolen.jpg' },
+    explanation: 'Attempted cross-user ref',
+    reviewer_note: null,
+    reviewed_at: null,
+    created_at: '2026-12-13T10:01:00.000Z',
+    updated_at: '2026-12-13T10:01:00.000Z',
+  });
+  const badApprove = await handler(
+    new Request(`https://kassist-admin.yatinkare.com/api/change-requests/${badCrId}/review`, {
+      method: 'POST',
+      headers: { Cookie: cookie, 'X-Requested-With': 'fetch', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'approved' }),
+    }),
+    env,
+  );
+  assert.equal(badApprove.status, 400);
+  assert.equal(helper.avatar_url, prevPublicUrl);
+
+  // 5. Approving valid change request promotes new headshot to public bucket & cleans up old one
+  const okApprove = await handler(
+    new Request(`https://kassist-admin.yatinkare.com/api/change-requests/${changeReqId}/review`, {
+      method: 'POST',
+      headers: { Cookie: cookie, 'X-Requested-With': 'fetch', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'approved' }),
+    }),
+    env,
+  );
+  assert.equal(okApprove.status, 200);
+  assert.ok(helper.avatar_url?.includes(`/storage/v1/object/public/assistant-avatars/${helper.id}/avatar-`));
+  assert.equal(storage.has(`assistant-avatars/${helper.id}/avatar-old.jpg`), false);
+  assert.equal(storage.has(`assistant-avatars-private/${privatePath}`), false);
 });
