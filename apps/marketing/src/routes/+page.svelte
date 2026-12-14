@@ -18,9 +18,9 @@
 
   const WEB_APP_URL = "https://kassist.yatinkare.com";
   const ANDROID_APK_URL =
-    "https://github.com/YatinKare/k-assist/releases/download/v0.1.0-demo-dec14/k-assist-v0.1.0-demo-dec14.apk";
+    "https://github.com/YatinKare/k-assist/releases/download/v0.1.1/k-assist-v0.1.1.apk";
   const RELEASE_PAGE_URL =
-    "https://github.com/YatinKare/k-assist/releases/tag/v0.1.0-demo-dec14";
+    "https://github.com/YatinKare/k-assist/releases/tag/v0.1.1";
   const TESTFLIGHT_APP_URL = "https://apps.apple.com/app/testflight/id899247664";
 
   let downloadDialog;
@@ -218,7 +218,7 @@
         </p>
         <details>
           <summary>App builds &amp; platform availability</summary>
-          <p>Web experience works on iOS Safari and Android/desktop Chrome. Android APK (v0.1.0) is available for direct install; iOS TestFlight 0.1.0 (10) is internal-only for invited authorized team members.</p>
+          <p>Web experience works on iOS Safari and Android/desktop Chrome. Android APK (v0.1.1) is available for direct install; iOS TestFlight builds are internal-only for invited authorized team members.</p>
         </details>
       </div>
     </div>
@@ -262,10 +262,10 @@
     <div class="download-card">
       <div class="download-card-head">
         <h3>Android APK</h3>
-        <span class="download-badge badge-live">v0.1.0 Preview</span>
+        <span class="download-badge badge-live">v0.1.1 Release</span>
       </div>
       <p>
-        Direct-install Android package (<code>arm64-v8a</code>, release <code>v0.1.0-demo-dec14</code>).
+        Direct-install Android package (<code>arm64-v8a</code>, release <code>v0.1.1</code>).
         Allow installs from your browser when prompted.
       </p>
       <div class="download-card-actions">
@@ -285,7 +285,7 @@
         <span class="download-badge badge-internal">Internal Team Only</span>
       </div>
       <p>
-        iOS build <code>0.1.0 (10)</code> is currently internal-only for invited authorized team members
+        iOS TestFlight builds are currently internal-only for invited authorized team members
         via Apple TestFlight — not open for public App Store or external beta sign-up today.
       </p>
       <div class="download-card-actions">
