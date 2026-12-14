@@ -1388,3 +1388,17 @@ test('private avatar preview enforces admin auth/validation and profile change a
   assert.equal(storage.has(`assistant-avatars/${helper.id}/avatar-old.jpg`), false);
   assert.equal(storage.has(`assistant-avatars-private/${privatePath}`), false);
 });
+
+test('rendered login and dashboard HTML contain syntactically valid inline JavaScript', async () => {
+  const { renderLoginHtml, renderDashboardHtml } = await import('./ui.ts');
+  for (const [label, html] of [
+    ['login', renderLoginHtml()],
+    ['dashboard', renderDashboardHtml('admin')],
+  ] as const) {
+    const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+    assert.ok(scripts.length > 0, `${label} should include an inline script`);
+    for (const match of scripts) {
+      assert.doesNotThrow(() => new Function(match[1]), `${label} inline script must parse cleanly`);
+    }
+  }
+});
