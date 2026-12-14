@@ -103,7 +103,7 @@ export default function ServicesHome({
         <>
           <View style={styles.sectionHeading}>
             <Text style={styles.sectionTitle}>Our services</Text>
-            <Text style={styles.countLabel}>{services.length} options · swipe →</Text>
+            <Text style={styles.countLabel}>{services.length} options</Text>
           </View>
 
           <ScrollView
