@@ -101,8 +101,7 @@
       </article>
     </div>
     <p class="availability">
-      A preview of how booking will work. Demand testing starts in Busan;
-      bookings aren’t open yet.
+      Starting in Busan — browse local assistants by language, service, and area.
     </p>
   </div>
 </section>

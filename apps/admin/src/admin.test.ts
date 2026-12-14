@@ -626,7 +626,7 @@ function createValidEnv(overrides?: Partial<AdminEnv>): AdminEnv {
 async function loginAndGetCookie(
   handler: ReturnType<typeof createAdminHandler>,
   env: AdminEnv,
-  url = 'https://kassist-admin.yatinkare.com/api/auth/login',
+  url = 'https://admin.example.com/api/auth/login',
   creds = { username: env.ADMIN_USERNAME ?? 'admin-ops', password: env.ADMIN_PASSWORD ?? 'test-only-password-9876' },
 ): Promise<{ res: Response; cookie: string }> {
   const res = await handler(
@@ -659,11 +659,11 @@ test('fail-closed: missing required env vars returns 503 on HTML and API endpoin
   ];
 
   for (const env of incompleteEnvs) {
-    const htmlRes = await handler(new Request('https://kassist-admin.yatinkare.com/'), env);
+    const htmlRes = await handler(new Request('https://admin.example.com/'), env);
     assert.equal(htmlRes.status, 503);
 
     const loginRes = await handler(
-      new Request('https://kassist-admin.yatinkare.com/api/auth/login', {
+      new Request('https://admin.example.com/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
         body: JSON.stringify({ username: 'admin-ops', password: '' }),
@@ -672,10 +672,10 @@ test('fail-closed: missing required env vars returns 503 on HTML and API endpoin
     );
     assert.equal(loginRes.status, 503);
 
-    const apiRes = await handler(new Request('https://kassist-admin.yatinkare.com/api/applications'), env);
+    const apiRes = await handler(new Request('https://admin.example.com/api/applications'), env);
     assert.equal(apiRes.status, 503);
 
-    const healthRes = await handler(new Request('https://kassist-admin.yatinkare.com/healthz'), env);
+    const healthRes = await handler(new Request('https://admin.example.com/healthz'), env);
     assert.equal(healthRes.status, 200);
     const healthJson = (await healthRes.json()) as { ok: boolean; configured: boolean };
     assert.equal(healthJson.ok, true);
@@ -690,7 +690,7 @@ test('constant-time login supports ADMIN_PASSWORD and ADMIN_PASSWORD_SHA256 + se
   // 1. Plaintext password mode on HTTPS -> Secure flag present
   const envPlain = createValidEnv();
   const badRes = await handler(
-    new Request('https://kassist-admin.yatinkare.com/api/auth/login', {
+    new Request('https://admin.example.com/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
       body: JSON.stringify({ username: 'admin-ops', password: 'wrong-password' }),
@@ -701,7 +701,7 @@ test('constant-time login supports ADMIN_PASSWORD and ADMIN_PASSWORD_SHA256 + se
   assert.equal(badRes.headers.get('Set-Cookie'), null);
 
   const okHttps = await handler(
-    new Request('https://kassist-admin.yatinkare.com/api/auth/login', {
+    new Request('https://admin.example.com/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
       body: JSON.stringify({ username: 'admin-ops', password: 'test-only-password-9876' }),
@@ -734,7 +734,7 @@ test('constant-time login supports ADMIN_PASSWORD and ADMIN_PASSWORD_SHA256 + se
   const sha = await sha256Hex('hashed-pass-fixture-42');
   const envSha = createValidEnv({ ADMIN_PASSWORD: undefined, ADMIN_PASSWORD_SHA256: sha });
   const shaFail = await handler(
-    new Request('https://kassist-admin.yatinkare.com/api/auth/login', {
+    new Request('https://admin.example.com/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
       body: JSON.stringify({ username: 'admin-ops', password: 'hashed-pass-fixture-43' }),
@@ -744,7 +744,7 @@ test('constant-time login supports ADMIN_PASSWORD and ADMIN_PASSWORD_SHA256 + se
   assert.equal(shaFail.status, 401);
 
   const shaOk = await handler(
-    new Request('https://kassist-admin.yatinkare.com/api/auth/login', {
+    new Request('https://admin.example.com/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
       body: JSON.stringify({ username: 'admin-ops', password: 'hashed-pass-fixture-42' }),
@@ -763,14 +763,14 @@ test('HMAC session verification rejects tampered, wrong-secret, and expired cook
   const env = createValidEnv();
 
   // Unauthenticated / shows login form only, never dashboard markup
-  const unauthHtml = await (await handler(new Request('https://kassist-admin.yatinkare.com/'), env)).text();
+  const unauthHtml = await (await handler(new Request('https://admin.example.com/'), env)).text();
   assert.match(unauthHtml, /Administrator sign in/);
   assert.doesNotMatch(unauthHtml, /Bookings &amp; Payments/);
 
   const { cookie } = await loginAndGetCookie(handler, env);
   const authHtml = await (
     await handler(
-      new Request('https://kassist-admin.yatinkare.com/', { headers: { Cookie: cookie } }),
+      new Request('https://admin.example.com/', { headers: { Cookie: cookie } }),
       env,
     )
   ).text();
@@ -782,7 +782,7 @@ test('HMAC session verification rejects tampered, wrong-secret, and expired cook
   const [payload, sig] = token.split('.');
   const tamperedPayload = (payload[0] === 'A' ? 'B' : 'A') + payload.slice(1);
   const tamperedRes = await handler(
-    new Request('https://kassist-admin.yatinkare.com/api/services', {
+    new Request('https://admin.example.com/api/services', {
       headers: { Cookie: `${name}=${tamperedPayload}.${sig}` },
     }),
     env,
@@ -792,7 +792,7 @@ test('HMAC session verification rejects tampered, wrong-secret, and expired cook
   // Tamper with signature
   const tamperedSig = (sig[0] === 'A' ? 'B' : 'A') + sig.slice(1);
   const badSigRes = await handler(
-    new Request('https://kassist-admin.yatinkare.com/api/services', {
+    new Request('https://admin.example.com/api/services', {
       headers: { Cookie: `${name}=${payload}.${tamperedSig}` },
     }),
     env,
@@ -802,7 +802,7 @@ test('HMAC session verification rejects tampered, wrong-secret, and expired cook
   // Rotate session secret invalidates cookie
   const rotatedEnv = createValidEnv({ ADMIN_SESSION_SECRET: 'different-secret-after-rotation-999' });
   const rotatedRes = await handler(
-    new Request('https://kassist-admin.yatinkare.com/api/services', {
+    new Request('https://admin.example.com/api/services', {
       headers: { Cookie: cookie },
     }),
     rotatedEnv,
@@ -812,7 +812,7 @@ test('HMAC session verification rejects tampered, wrong-secret, and expired cook
   // Advance clock past 12-hour expiry
   nowMs += 43_201 * 1000;
   const expiredRes = await handler(
-    new Request('https://kassist-admin.yatinkare.com/api/services', {
+    new Request('https://admin.example.com/api/services', {
       headers: { Cookie: cookie },
     }),
     env,
@@ -832,7 +832,7 @@ test('login rate limiting returns 429 with Retry-After after 5 failed attempts p
 
   for (let i = 0; i < 5; i += 1) {
     const res = await handler(
-      new Request('https://kassist-admin.yatinkare.com/api/auth/login', {
+      new Request('https://admin.example.com/api/auth/login', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -848,7 +848,7 @@ test('login rate limiting returns 429 with Retry-After after 5 failed attempts p
 
   // 6th attempt within window is rate-limited even with correct password
   const blocked = await handler(
-    new Request('https://kassist-admin.yatinkare.com/api/auth/login', {
+    new Request('https://admin.example.com/api/auth/login', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -865,7 +865,7 @@ test('login rate limiting returns 429 with Retry-After after 5 failed attempts p
 
   // Another IP is NOT blocked
   const otherIp = await handler(
-    new Request('https://kassist-admin.yatinkare.com/api/auth/login', {
+    new Request('https://admin.example.com/api/auth/login', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -881,7 +881,7 @@ test('login rate limiting returns 429 with Retry-After after 5 failed attempts p
   // After 15 minutes pass, first IP is allowed again
   nowMs += 15 * 60 * 1000 + 1000;
   const unblocked = await handler(
-    new Request('https://kassist-admin.yatinkare.com/api/auth/login', {
+    new Request('https://admin.example.com/api/auth/login', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -920,7 +920,7 @@ test('all protected /api/* endpoints return 401 when unauthenticated', async () 
 
   for (const [method, path] of endpoints) {
     const res = await handler(
-      new Request(`https://kassist-admin.yatinkare.com${path}`, {
+      new Request(`https://admin.example.com${path}`, {
         method,
         headers: { 'X-Requested-With': 'fetch', 'Content-Type': 'application/json' },
         body: method === 'GET' ? undefined : '{}',
@@ -938,7 +938,7 @@ test('CSRF check blocks state-changing requests without fetch header/same-origin
 
   // Missing X-Requested-With and Origin -> 403
   const missingBoth = await handler(
-    new Request(`https://kassist-admin.yatinkare.com/api/bookings/${UUID_BOOKING_PENDING}/verify-payment`, {
+    new Request(`https://admin.example.com/api/bookings/${UUID_BOOKING_PENDING}/verify-payment`, {
       method: 'POST',
       headers: { Cookie: cookie, 'Content-Type': 'application/json' },
       body: '{}',
@@ -949,7 +949,7 @@ test('CSRF check blocks state-changing requests without fetch header/same-origin
 
   // Cross-origin Origin -> 403 even with X-Requested-With
   const crossOrigin = await handler(
-    new Request(`https://kassist-admin.yatinkare.com/api/bookings/${UUID_BOOKING_PENDING}/verify-payment`, {
+    new Request(`https://admin.example.com/api/bookings/${UUID_BOOKING_PENDING}/verify-payment`, {
       method: 'POST',
       headers: {
         Cookie: cookie,
@@ -965,11 +965,11 @@ test('CSRF check blocks state-changing requests without fetch header/same-origin
 
   // Same-origin Origin passes
   const sameOrigin = await handler(
-    new Request(`https://kassist-admin.yatinkare.com/api/bookings/${UUID_BOOKING_PENDING}/verify-payment`, {
+    new Request(`https://admin.example.com/api/bookings/${UUID_BOOKING_PENDING}/verify-payment`, {
       method: 'POST',
       headers: {
         Cookie: cookie,
-        Origin: 'https://kassist-admin.yatinkare.com',
+        Origin: 'https://admin.example.com',
         'Content-Type': 'application/json',
       },
       body: '{}',
@@ -987,7 +987,7 @@ test('application review enforces reviewer_note for changes_requested and merges
 
   // changes_requested without note -> 400
   const missingNote = await handler(
-    new Request(`https://kassist-admin.yatinkare.com/api/applications/${UUID_APP_1}/review`, {
+    new Request(`https://admin.example.com/api/applications/${UUID_APP_1}/review`, {
       method: 'POST',
       headers: { Cookie: cookie, 'X-Requested-With': 'fetch', 'Content-Type': 'application/json' },
       body: JSON.stringify({ action: 'changes_requested', reviewer_note: '   ' }),
@@ -998,7 +998,7 @@ test('application review enforces reviewer_note for changes_requested and merges
 
   // approve with rate override
   const approveRes = await handler(
-    new Request(`https://kassist-admin.yatinkare.com/api/applications/${UUID_APP_1}/review`, {
+    new Request(`https://admin.example.com/api/applications/${UUID_APP_1}/review`, {
       method: 'POST',
       headers: { Cookie: cookie, 'X-Requested-With': 'fetch', 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -1025,7 +1025,7 @@ test('change-request approval applies profile, area, payout, and services update
 
   const postReview = (id: string, body: unknown) =>
     handler(
-      new Request(`https://kassist-admin.yatinkare.com/api/change-requests/${id}/review`, {
+      new Request(`https://admin.example.com/api/change-requests/${id}/review`, {
         method: 'POST',
         headers: { Cookie: cookie, 'X-Requested-With': 'fetch', 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
@@ -1085,7 +1085,7 @@ test('assistants status toggle, per-service rate override, and services CRUD val
 
   // Suspend then re-activate assistant
   const suspendRes = await handler(
-    new Request(`https://kassist-admin.yatinkare.com/api/assistants/${UUID_HELPER_1}/status`, {
+    new Request(`https://admin.example.com/api/assistants/${UUID_HELPER_1}/status`, {
       method: 'PATCH',
       headers: { Cookie: cookie, 'X-Requested-With': 'fetch', 'Content-Type': 'application/json' },
       body: JSON.stringify({ action: 'suspend' }),
@@ -1097,7 +1097,7 @@ test('assistants status toggle, per-service rate override, and services CRUD val
   assert.equal(db.profiles[0].assistant_status, 'suspended');
 
   const activateRes = await handler(
-    new Request(`https://kassist-admin.yatinkare.com/api/assistants/${UUID_HELPER_1}/status`, {
+    new Request(`https://admin.example.com/api/assistants/${UUID_HELPER_1}/status`, {
       method: 'PATCH',
       headers: { Cookie: cookie, 'X-Requested-With': 'fetch', 'Content-Type': 'application/json' },
       body: JSON.stringify({ action: 'activate' }),
@@ -1111,7 +1111,7 @@ test('assistants status toggle, per-service rate override, and services CRUD val
   // Override per-assistant service hourly rate -> recomputes profile hourly_rate_krw
   const rateRes = await handler(
     new Request(
-      `https://kassist-admin.yatinkare.com/api/assistants/${UUID_HELPER_1}/services/${UUID_SVC_PHONE}`,
+      `https://admin.example.com/api/assistants/${UUID_HELPER_1}/services/${UUID_SVC_PHONE}`,
       {
         method: 'PATCH',
         headers: { Cookie: cookie, 'X-Requested-With': 'fetch', 'Content-Type': 'application/json' },
@@ -1126,7 +1126,7 @@ test('assistants status toggle, per-service rate override, and services CRUD val
 
   // Create service validation: max < min rejected
   const invalidService = await handler(
-    new Request('https://kassist-admin.yatinkare.com/api/services', {
+    new Request('https://admin.example.com/api/services', {
       method: 'POST',
       headers: { Cookie: cookie, 'X-Requested-With': 'fetch', 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -1146,7 +1146,7 @@ test('assistants status toggle, per-service rate override, and services CRUD val
 
   // Valid create service
   const createdService = await handler(
-    new Request('https://kassist-admin.yatinkare.com/api/services', {
+    new Request('https://admin.example.com/api/services', {
       method: 'POST',
       headers: { Cookie: cookie, 'X-Requested-With': 'fetch', 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -1175,7 +1175,7 @@ test('booking payment verification, payout gating, refund marking, and bank sett
 
   // GET /api/bookings includes assistant payout details
   const listRes = await handler(
-    new Request('https://kassist-admin.yatinkare.com/api/bookings', { headers: { Cookie: cookie } }),
+    new Request('https://admin.example.com/api/bookings', { headers: { Cookie: cookie } }),
     env,
   );
   assert.equal(listRes.status, 200);
@@ -1184,7 +1184,7 @@ test('booking payment verification, payout gating, refund marking, and bank sett
 
   // Cannot complete payout before booking is completed and payment confirmed -> 409
   const blockedPayout = await handler(
-    new Request(`https://kassist-admin.yatinkare.com/api/bookings/${UUID_BOOKING_PENDING}/complete-payout`, {
+    new Request(`https://admin.example.com/api/bookings/${UUID_BOOKING_PENDING}/complete-payout`, {
       method: 'POST',
       headers: { Cookie: cookie, 'X-Requested-With': 'fetch', 'Content-Type': 'application/json' },
       body: '{}',
@@ -1195,7 +1195,7 @@ test('booking payment verification, payout gating, refund marking, and bank sett
 
   // Cannot mark unpaid booking refunded -> 409
   const blockedRefund = await handler(
-    new Request(`https://kassist-admin.yatinkare.com/api/bookings/${UUID_BOOKING_PENDING}/mark-refunded`, {
+    new Request(`https://admin.example.com/api/bookings/${UUID_BOOKING_PENDING}/mark-refunded`, {
       method: 'POST',
       headers: { Cookie: cookie, 'X-Requested-With': 'fetch', 'Content-Type': 'application/json' },
       body: '{}',
@@ -1206,7 +1206,7 @@ test('booking payment verification, payout gating, refund marking, and bank sett
 
   // Verify payment on pending booking -> confirmed
   const verifyRes = await handler(
-    new Request(`https://kassist-admin.yatinkare.com/api/bookings/${UUID_BOOKING_PENDING}/verify-payment`, {
+    new Request(`https://admin.example.com/api/bookings/${UUID_BOOKING_PENDING}/verify-payment`, {
       method: 'POST',
       headers: { Cookie: cookie, 'X-Requested-With': 'fetch', 'Content-Type': 'application/json' },
       body: '{}',
@@ -1218,7 +1218,7 @@ test('booking payment verification, payout gating, refund marking, and bank sett
 
   // Complete payout on completed + paid booking -> completed
   const payoutRes = await handler(
-    new Request(`https://kassist-admin.yatinkare.com/api/bookings/${UUID_BOOKING_READY}/complete-payout`, {
+    new Request(`https://admin.example.com/api/bookings/${UUID_BOOKING_READY}/complete-payout`, {
       method: 'POST',
       headers: { Cookie: cookie, 'X-Requested-With': 'fetch', 'Content-Type': 'application/json' },
       body: '{}',
@@ -1230,7 +1230,7 @@ test('booking payment verification, payout gating, refund marking, and bank sett
 
   // Cannot refund after payout completed -> 409
   const refundAfterPayout = await handler(
-    new Request(`https://kassist-admin.yatinkare.com/api/bookings/${UUID_BOOKING_READY}/mark-refunded`, {
+    new Request(`https://admin.example.com/api/bookings/${UUID_BOOKING_READY}/mark-refunded`, {
       method: 'POST',
       headers: { Cookie: cookie, 'X-Requested-With': 'fetch', 'Content-Type': 'application/json' },
       body: '{}',
@@ -1241,7 +1241,7 @@ test('booking payment verification, payout gating, refund marking, and bank sett
 
   // Mark refunded on cancelled + confirmed-payment booking -> refunded
   const refundRes = await handler(
-    new Request(`https://kassist-admin.yatinkare.com/api/bookings/${UUID_BOOKING_REFUND}/mark-refunded`, {
+    new Request(`https://admin.example.com/api/bookings/${UUID_BOOKING_REFUND}/mark-refunded`, {
       method: 'POST',
       headers: { Cookie: cookie, 'X-Requested-With': 'fetch', 'Content-Type': 'application/json' },
       body: '{}',
@@ -1254,7 +1254,7 @@ test('booking payment verification, payout gating, refund marking, and bank sett
 
   // Bank settings validation & update
   const badBps = await handler(
-    new Request('https://kassist-admin.yatinkare.com/api/platform-settings', {
+    new Request('https://admin.example.com/api/platform-settings', {
       method: 'PATCH',
       headers: { Cookie: cookie, 'X-Requested-With': 'fetch', 'Content-Type': 'application/json' },
       body: JSON.stringify({ commission_rate_bps: 12000 }),
@@ -1264,7 +1264,7 @@ test('booking payment verification, payout gating, refund marking, and bank sett
   assert.equal(badBps.status, 400);
 
   const okSettings = await handler(
-    new Request('https://kassist-admin.yatinkare.com/api/platform-settings', {
+    new Request('https://admin.example.com/api/platform-settings', {
       method: 'PATCH',
       headers: { Cookie: cookie, 'X-Requested-With': 'fetch', 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -1319,7 +1319,7 @@ test('private avatar preview enforces admin auth/validation and profile change a
 
   // 1. Guest / unauthenticated request to /api/avatar-preview must fail 401
   const unauthRes = await handler(
-    new Request(`https://kassist-admin.yatinkare.com/api/avatar-preview?ref=${encodeURIComponent(privateRef)}`),
+    new Request(`https://admin.example.com/api/avatar-preview?ref=${encodeURIComponent(privateRef)}`),
     env,
   );
   assert.equal(unauthRes.status, 401);
@@ -1328,7 +1328,7 @@ test('private avatar preview enforces admin auth/validation and profile change a
 
   // 2. Traversal / invalid ref must fail 400
   const badRefRes = await handler(
-    new Request('https://kassist-admin.yatinkare.com/api/avatar-preview?ref=private-avatar:../secret.jpg', {
+    new Request('https://admin.example.com/api/avatar-preview?ref=private-avatar:../secret.jpg', {
       headers: { Cookie: cookie },
     }),
     env,
@@ -1337,7 +1337,7 @@ test('private avatar preview enforces admin auth/validation and profile change a
 
   // 3. Authenticated admin can preview private applicant/change headshot with no-store
   const okPreview = await handler(
-    new Request(`https://kassist-admin.yatinkare.com/api/avatar-preview?ref=${encodeURIComponent(privateRef)}`, {
+    new Request(`https://admin.example.com/api/avatar-preview?ref=${encodeURIComponent(privateRef)}`, {
       headers: { Cookie: cookie },
     }),
     env,
@@ -1364,7 +1364,7 @@ test('private avatar preview enforces admin auth/validation and profile change a
     updated_at: '2026-12-13T10:01:00.000Z',
   });
   const badApprove = await handler(
-    new Request(`https://kassist-admin.yatinkare.com/api/change-requests/${badCrId}/review`, {
+    new Request(`https://admin.example.com/api/change-requests/${badCrId}/review`, {
       method: 'POST',
       headers: { Cookie: cookie, 'X-Requested-With': 'fetch', 'Content-Type': 'application/json' },
       body: JSON.stringify({ action: 'approved' }),
@@ -1376,7 +1376,7 @@ test('private avatar preview enforces admin auth/validation and profile change a
 
   // 5. Approving valid change request promotes new headshot to public bucket & cleans up old one
   const okApprove = await handler(
-    new Request(`https://kassist-admin.yatinkare.com/api/change-requests/${changeReqId}/review`, {
+    new Request(`https://admin.example.com/api/change-requests/${changeReqId}/review`, {
       method: 'POST',
       headers: { Cookie: cookie, 'X-Requested-With': 'fetch', 'Content-Type': 'application/json' },
       body: JSON.stringify({ action: 'approved' }),

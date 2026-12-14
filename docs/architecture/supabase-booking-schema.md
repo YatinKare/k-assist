@@ -75,9 +75,8 @@ pending -> confirmed -> in_progress -> completed
   - `bookings`: visible and updatable only when `seeker_id = current_profile_id()` or `helper_id = current_profile_id()`. Inserts require `seeker_id = current_profile_id()`, `status = 'pending'`, and `payment_status = 'pending'`.
   - `profiles`: users can read and update their own row (`auth_user_id = auth.uid()`, with `role` and identity guarded from user modification); helpers can also read seeker profiles for their bookings.
   - `helper_services` & `helper_availability_slots`: active helpers (`is_current_profile_helper()`) can insert, update, and delete their own rows.
-- **Prototype auth bootstrap**:
-  - Anonymous sign-in is enabled on `k-assist-dev`. Calling `supabase.auth.signInAnonymously()` creates an `auth.users` row, which fires `on_auth_user_created` -> `handle_new_auth_user()` to insert a `seeker` profile with `id = auth.uid()` and `auth_user_id = auth.uid()`.
-  - No login UI is required for the prototype while keeping full RLS enforcement.
+- **Auth bootstrap**:
+  - Guest browsing reads active public catalog tables via RLS; signing in with email OTP (or anonymous dev bootstrap) creates an `auth.users` row, which fires `on_auth_user_created` -> `handle_new_auth_user()` to insert a `seeker` profile with `id = auth.uid()` and `auth_user_id = auth.uid()`.
 
 ## Connecting `apps/mobile`
 
@@ -221,10 +220,10 @@ const { data: myBookings, error } = await supabase
 
 - **6 services**: `bank`, `phone`, `forms`, `housing`, `university`, `shopping`
 - **3 Busan helpers**: `ananya`, `daniel`, `sarah` (map bundled local portraits via `profiles.slug`)
-- **1 sample seeker**: `yatin`
+- **1 sample client**: `alex`
 - **9 `helper_services` offerings** across the 3 helpers
 - **24 `helper_availability_slots`** across Dec 10–16, 2026 KST (`Asia/Seoul`, 8 per helper)
-- **2 sample bookings** for `yatin` (`KA-SEED01` confirmed/paid, `KA-SEED02` pending)
+- **2 sample bookings** for `alex` (`KA-SEED01` confirmed/paid, `KA-SEED02` pending)
 
 Common commands:
 

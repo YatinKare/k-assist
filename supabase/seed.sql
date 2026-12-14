@@ -163,9 +163,9 @@ values
   ),
   (
     '00000000-0000-4000-8000-000000000204',
-    'yatin',
+    'alex',
     'seeker',
-    'Yatin',
+    'Alex',
     'English',
     array['English']::text[],
     null,
@@ -336,7 +336,7 @@ values
   ('00000000-0000-4000-8000-000000000428', '00000000-0000-4000-8000-000000000203', '2026-12-16 11:00:00+09', '2026-12-16 12:00:00+09', 'Asia/Seoul', false)
 on conflict (id) do nothing;
 
--- 5. Sample Bookings (2 for Yatin; using WHERE NOT EXISTS so re-runs do not re-trigger slot checks)
+-- 5. Sample Bookings (2 for Alex; using WHERE NOT EXISTS so re-runs do not re-trigger slot checks)
 insert into public.bookings (
   id,
   reference_code,

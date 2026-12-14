@@ -12,9 +12,7 @@
   //   SUPABASE_SERVICE_ROLE_KEY
   //   CARTO_BASEMAP_API_KEY (for server-side basemap tile proxy)
   //
-  "routes": [
-    { "pattern": "kassist-admin.yatinkare.com", "custom_domain": true }
-  ],
+  // Bind a custom domain via Cloudflare Dashboard or local wrangler override.
   "observability": {
     "enabled": true
   }

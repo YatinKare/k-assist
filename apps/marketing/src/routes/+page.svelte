@@ -214,18 +214,18 @@
       <div class="footer-status">
         <h3>Starting in Busan</h3>
         <p>
-          Try the live mobile web experience now at <a href={WEB_APP_URL} style="text-decoration:underline;color:#fff;">kassist.yatinkare.com</a> — browse as a guest or sign in to book and apply as an Assistant.
+          Browse assistants in your browser or sign in to book and apply as an Assistant — <a href={WEB_APP_URL} style="text-decoration:underline;color:#fff;">launch the web app</a>.
         </p>
         <details>
           <summary>App builds &amp; platform availability</summary>
-          <p>Web experience works on iOS Safari and Android/desktop Chrome. Android APK (v0.1.1) is available for direct install; iOS TestFlight builds are internal-only for invited authorized team members.</p>
+          <p>Works on iOS Safari, Android/desktop Chrome, Android APK (v0.1.1), and Apple TestFlight for invited iOS testers.</p>
         </details>
       </div>
     </div>
     <div class="footer-bottom wrap">
       <span>© {new Date().getFullYear()} K-Assist</span><a href="#top">
         Back to top
-      </a><span class="legal-links"><a href="/privacy">Privacy Policy</a><a href="/terms">Terms of Service</a><a href="mailto:yatin.kare@gmail.com">Contact</a></span>
+      </a><span class="legal-links"><a href="/privacy">Privacy Policy</a><a href="/terms">Terms of Service</a></span>
     </div>
   </footer>
   <GlassDock
@@ -282,16 +282,15 @@
     <div class="download-card">
       <div class="download-card-head">
         <h3>iOS TestFlight</h3>
-        <span class="download-badge badge-internal">Internal Team Only</span>
+        <span class="download-badge badge-internal">Invited Testers</span>
       </div>
       <p>
-        iOS TestFlight builds are currently internal-only for invited authorized team members
-        via Apple TestFlight — not open for public App Store or external beta sign-up today.
+        iOS builds are distributed via Apple TestFlight for invited testers.
       </p>
       <div class="download-card-actions">
         <a class="secondary-button" href={TESTFLIGHT_APP_URL} target="_blank" rel="noopener noreferrer">
           <ShieldCheck size={16} stroke-width={2} aria-hidden="true" />
-          Open Apple TestFlight (invited team)
+          Open Apple TestFlight
         </a>
         <a class="secondary-link" href={WEB_APP_URL}>
           On iPhone without an invite? Use K-Assist in Safari →
