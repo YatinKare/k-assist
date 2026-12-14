@@ -26,6 +26,7 @@ import {
   Users,
 } from 'lucide-react-native';
 import { colors } from './data';
+import { BrandMark } from './components/BrandMark';
 import { CountryMultiSelector, LanguageMultiSelector } from './components/PreferenceSelectors';
 import { LiquidGlassGroup, LiquidGlassSurface } from './lib/liquidGlass';
 import { useReducedMotion } from './useReducedMotion';
@@ -172,9 +173,7 @@ export default function OnboardingFlow({
           </Pressable>
         ) : (
           <View style={styles.brand}>
-            <View style={styles.mark}>
-              <Text style={styles.markText}>K</Text>
-            </View>
+            <BrandMark size={30} variant="badge" />
             <Text style={styles.wordmark}>
               K-Assist<Text style={styles.wordmarkDot}>.</Text>
             </Text>
